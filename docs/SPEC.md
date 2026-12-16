@@ -283,6 +283,7 @@ UI commitState 为 notCommitted、committed 或 unknown。服务端按已知提�
 - `AgentRuntime.generate(request, options?)` / `AgentRuntime.action(request, options?)` 返回 `Promise<{ accepted: true, run } | { accepted: false, stage, code?, message }>`（成功字段固定为 `run`；拒绝 `stage` 为 `request` 或 `capacity`）：预期拒绝（access、容量、请求级校验）以结果报告，不抛异常；装配/编程错误抛错。非 Koa 消费无需构造任何 HTTP 对象。
 - 运行句柄暴露 `runId`/`surfaceId`/`kind`、`events(): AsyncIterable<SessionEvent>`（单条逻辑流、唯一事实源，已随 S3.4 实施：订阅更替经缓冲接续同一条流）、`result`（终态结果 Promise，含终态/commitState/固定提交）、`cancel(reason?)` 与幂等 `dispose()`。
 - `queryRun(surfaceId, runId)` / `listRuns(surfaceId)` 只读 run 记录所有者；只读固定记录、不读当前 surface 快照；这两个可信宿主本地接口不执行 access.read。对外查询由 HTTP 路由或宿主自己的适配层执行 read 授权并映射 §5.1 状态码。
+- 自己承载 HTTP 的非 Koa 宿主（S5.4.6，2026-12-16）：action 请求信封经 server 根入口的 `parseNexusActionRequest(body)` 解析，与 `createAgentRouter` 的 `/api/a2ui/event` 是同一份校验（返回 `{ message, nexus }`，不合法返回 `null`），通过后以 `{ ...message.action, ...nexus }` 调用 `action()`。请求体读取、SSE 帧写出、断开即取消与输出背压由宿主自己实现：SSE 慢消费保护与失败语义目前只在 Koa 发送层，非 Koa 宿主经公开入口只能取消运行（终态 canceled）。
 
 | 事实 | 唯一所有者 | 备注 |
 | --- | --- | --- |
@@ -422,13 +423,13 @@ Catalog Contract 版本在 S2 升至 2：hash 对 `{ contractVersion, catalog }`
 
 新增 client 后，只通过四包公开入口消费；不强制所有应用安装四包。协议/Profile 与组件能力校验使用共享正常/非法 fixture 在 core、server 和 client/React 接入验证，不等待业务应用重建。conformance 变更须显式更新分类理由和基线。
 
-发行须对当前产物做仓外干净安装、types/exports/依赖/兼容检查及真实浏览器关键路径验收。当前 workspace 测试和历史数字只证明对应快照；任务状态与执行命令见 CURRENT。
+发行须对当前产物做仓外干净安装、types/exports/依赖/兼容检查及真实浏览器关键路径验收。公开类型声明（`.d.ts`）引用的外部类型必须随包的依赖声明到达使用方：`dependencies` 与可选 peer 的类型由该包自带，或以 `@types/<包>` 声明为依赖；必装 peer 的类型由使用方自备。证明这一点的仓外类型检查须关闭 `skipLibCheck`（2026-12-15：开启时漏掉 server 的 koa 类型未随包发布）。当前 workspace 测试和历史数字只证明对应快照；任务状态与执行命令见 CURRENT。
 
 ### 8.1 目标发行产物（待实施）
 
-首发每包交付可原生加载的 ESM `.js` 与 `.d.ts`；建议 `.js.map`，发布时保证源码映射可用。视图包可提供显式公开的样式入口，宿主按需引入；当前 React import 不注入样式，动画由根入口 injectNexusStyle() 显式选择；独立 CSS 尚未交付。不提供 CJS、UMD 或 IIFE；包内不重复捆绑 React/Vue，框架依赖以 peer dependency 声明，内部包按依赖关系消费。
+首发每包交付可原生加载的 ESM `.js` 与 `.d.ts`；alpha 不发布 `.js.map`（DESIGN D10，2026-12-15），若改为发布则必须保证源码映射可用。视图包可提供显式公开的样式入口，宿主按需引入；当前 React import 不注入样式，动画由根入口 injectNexusStyle() 显式选择；注入的挂载淡入只动透明度、不动位置，在 `prefers-reduced-motion: reduce` 下关闭，选择器特指度为 0，不覆盖也不关闭宿主的动画（DESIGN D13，2026-12-16）；独立 CSS 尚未交付。不提供 CJS、UMD 或 IIFE；包内不重复捆绑 React/Vue，框架依赖以 peer dependency 声明，内部包按依赖关系消费。
 
-当前构建仍使用 `fix-esm-imports.mjs` 补齐相对路径。目标以显式 `.js` 源码路径和 NodeNext 配置在编译时保证 Node ESM 可解析性；通过产物原生加载、类型解析和浏览器打包验证后才移除脚本。仓库内类型解析（含 SDK 包间与全部消费方）统一走 node_modules 的当前 dist 声明：tsconfig 不设源码 paths 别名（2026-10-21 验收移除），typecheck 依赖先构建的产物。宿主通过公开包入口消费，不运行 SDK 构建脚本。
+四包 `src` 以显式 `.js` 相对路径书写，`tsconfig.build.json` 用 NodeNext：Node ESM 可解析性在编译时保证，构建后不做任何修补，宿主不运行 SDK 构建脚本（原生加载与类型解析已于 2026-12-15 验证）。仓库内类型解析（含 SDK 包间与全部消费方）统一走 node_modules 的当前 dist 声明：tsconfig 不设源码 paths 别名（2026-10-21 验收移除），typecheck 依赖先构建的产物。
 
 ### 8.2 公开入口与高层 API（目标）
 

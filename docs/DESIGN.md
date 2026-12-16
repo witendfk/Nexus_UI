@@ -1,6 +1,6 @@
 # DESIGN — SDK 设计决策
 
-更新：2026-10-30。需求见 [PRD](PRD.md)，精确契约见 [SPEC](SPEC.md)，结构见 [ARCHITECTURE](ARCHITECTURE.md)，实施顺序见 [CURRENT](tasks/CURRENT.md)。已决策不代表已实现；本文不记录应用业务决策。
+更新：2026-12-16。需求见 [PRD](PRD.md)，精确契约见 [SPEC](SPEC.md)，结构见 [ARCHITECTURE](ARCHITECTURE.md)，实施顺序见 [CURRENT](tasks/CURRENT.md)。已决策不代表已实现；本文不记录应用业务决策。
 
 ## 决策索引
 
@@ -18,6 +18,7 @@
 | D10  | ESM 与类型声明为首发产物，消除产物路径修补      | 已决策，构建迁移待实施                  |
 | D11  | 保留段、媒体 URL 与正则求值的统一安全口径       | 已决策，S1 已实施（core/react）         |
 | D12  | 按职责分包，通过层内高层 API 聚合接入能力       | 已决策，暂不新增总门面包                |
+| D13  | 骨架样式的透明度淡入、减少动效与零特指度          | 已决策并实施（S5.5，2026-12-16）          |
 
 ## D1. 分层准入
 
@@ -73,7 +74,7 @@ client 只在明确成功终态且本地校验通过后开放当前 revision 的
 
 **依据与现状**：两个浏览器曾重复实现 SSE 消费，促成 client 抽取；S4.3 已统一使用 client 并删除复制实现。Provider/Surface 已分离；server 的通用运行逻辑已随 S3 从 Koa sender 移出，阶段验收见 CURRENT。
 
-**约束**：client 已随 S4.1 新增（2026-10-28，`packages/nexus-client`，依赖 core，无 React/server 依赖），alpha 安装声明仍归 S5。共享协议与运行元数据类型放在 core 的纯契约模块；不额外拆 guard、Policy、Catalog 或 Agent 包。Koa 入口可留在 server 公开根入口，框架无关入口的加载不执行 listener/环境读取，也不要求模型 SDK。
+**约束**：client 已随 S4.1 新增（2026-10-28，`packages/nexus-client`，依赖 core，无 React/server 依赖），alpha 安装声明仍归 S5。共享协议与运行元数据类型放在 core 的纯契约模块；不额外拆 guard、Policy、Catalog 或 Agent 包。Koa 入口可留在 server 公开根入口，框架无关入口的加载不执行 listener/环境读取，也不要求模型 SDK。**依赖面（S5.2，2026-12-15）**：core 零运行时依赖——原依赖 zustand 会经其依赖把 `react` 作为必装 peer 带入 Node 宿主的安装树，改为包内最小 store；server 的 `koa` 只用于类型，声明为可选 peer，Koa 适配的运行时依赖只有 `@koa/router`。公开类型声明引用的 `koa` 与 `@koa/router` 类型不随这两个包自带，`@types/koa` 与 `@types/koa__router` 因此是 server 的正式依赖（2026-12-15 仓外严格类型检查发现缺失并修复）：不装 Koa 的宿主安装树里没有 koa 运行时代码，但有它的类型声明。
 
 **代价**：新增一个包的构建、兼容和发行维护；由消除跨示例关键逻辑复制获得收益。不同 transport 通过薄适配接入，不在首发建设通用插件平台。
 
@@ -143,11 +144,11 @@ client 只在明确成功终态且本地校验通过后开放当前 revision 的
 
 ## D10. 产物格式与原生 ESM 路径
 
-**选择**：首发提供 ESM JavaScript 与 `.d.ts`，建议提供可用的 `.js.map`；React/后续 Vue 可提供显式导入的独立样式。暂不双发 CJS，不提供 UMD/IIFE；有明确消费需求再评估。SDK 保留模块结构，由宿主负责最终应用打包，React/Vue 为 peer dependency，内部包间依赖不重复内嵌。
+**选择**：首发提供 ESM JavaScript 与 `.d.ts`；alpha 不发布 source map（S5.2，2026-12-15）：map 只指向不随包发布的源码，安装后不可用，需要调试映射时随包发布 `src` 并内嵌 `sourcesContent` 后再评估。React/后续 Vue 可提供显式导入的独立样式。暂不双发 CJS，不提供 UMD/IIFE；有明确消费需求再评估。SDK 保留模块结构，由宿主负责最终应用打包，React/Vue 为 peer dependency，内部包间依赖不重复内嵌。
 
-**构建方向**：源码使用显式 `.js` 模块路径，以 TypeScript NodeNext 检查 Node ESM 可解析性；浏览器包同时验证现代构建工具接入。当前 `scripts/fix-esm-imports.mjs` 是四包构建中的产物修补步骤，先保留；完成路径迁移、构建与原生 Node 加载验收后删除，不要求宿主运行该脚本。
+**构建方向**：源码使用显式 `.js` 模块路径，以 TypeScript NodeNext 检查 Node ESM 可解析性；浏览器包同时验证现代构建工具接入。四包 `src` 已完成迁移（S5.1，2026-12-15）：`tsconfig.build.json` 用 NodeNext，产物由 tsc 直接产出、不做构建后修补，`fix-esm-imports.mjs` 已在原生 Node 加载验收后删除；测试不发行，保持 bundler 解析，宿主无需任何修补脚本。四包声明 `sideEffects: false`，产物检查对 dist 内每个模块逐个加载，验证 import 无监听、环境读取、定时器、输出或全局改写。
 
-**代价与验收**：源码路径需要统一迁移，兼顾类型导出和包边界；S5 用当前构建产物验证 Node、浏览器打包和 TS 消费。source map 若发布须包含可用的源码映射，不发布指向缺失源文件的调试资源。此决策不代表当前已有独立 CSS 或 NodeNext 配置。
+**代价与验收**：源码路径已统一迁移，类型导出与包边界不变；S5 用当前构建产物验证 Node、浏览器打包和 TS 消费。source map 若发布须包含可用的源码映射，不发布指向缺失源文件的调试资源。此决策不代表当前已有独立 CSS。
 
 ## D11. 保留段、媒体 URL 与正则求值的统一安全口径
 
@@ -168,3 +169,20 @@ client 只在明确成功终态且本地校验通过后开放当前 revision 的
 **依据**：宿主按环境与框架选用能力。浏览器入口不重导出 Node server，框架无关入口不引入 React/后续 Vue，不依靠 tree shaking 消除跨环境解析与可选依赖问题。统一文档和兼容说明可以提供一致接入体验；减少重复接线比减少包名更有价值。
 
 **代价与重评条件**：消费方需要安装其使用的包；SDK 须保证跨包类型兼容与组合示例完整。只有实际接入证明安装/组合仍有明显成本时，才评估薄便捷包，并验证环境隔离、依赖和产物加载。当前不为该可能性预建新包。
+
+## D13. 骨架样式的透明度淡入、减少动效与零特指度
+
+**选择**：`injectNexusStyle()` 注入的挂载淡入遵守三条约束（S5.5，2026-12-16）。其一，只动透明度，不动位置。其二，用户在系统里选择“减少动态效果”时不播放：`@media (prefers-reduced-motion: reduce)` 下对全部带动画的选择器写 `animation: none`。其三，选择器包在 `:where()` 里，特指度为 0，宿主给自己的组件写的任何 `animation` 规则都优先。样式仍由宿主显式注入，import 不带样式副作用（S4.2）。
+
+**依据（A2UI 落地产物，2026-12-16 读源码）**：
+
+- 高德与千问团队开源的 AGenUI（`AGenUI/AGenUI`，完整实现 A2UI v0.9）是各家里唯一带挂载淡入的。Android 渲染层在 `Surface.attachChildView` 里对每个新加入的子视图做纯透明度淡入（alpha 从 0 到目标值，500 ms），受 surface 级的动画开关控制（`setAnimationEnabled`，默认开；`createSurface` 消息扩展了可选的 `animated` 字段）。iOS 只有图片加载过渡受这个开关控制，鸿蒙没有挂载动画。样式是 Catalog 里的 55 项 CSS 子集，没有任何动画属性；主题走 Design Token，每个 token 带 light 与 dark 两套值。
+- 官方 `a2ui-project/a2ui` 的 Lit、React、Angular 渲染器都没有挂载动画，只有组件内部的交互过渡。React v0.8 用显式的 `injectStyles()` 注入结构样式，调色板由宿主在 `:root` 上定义 CSS 变量。
+- Google Maps 的 `@googlemaps/a2ui` 把主题做成可构造样式表导出，由宿主 `adoptedStyleSheets`。社区的 a2ui-vue、a2ui-react、easyops a2ui-sdk 同样没有挂载动画，样式都带自家前缀或走 CSS 变量。
+- 以上各家全仓都没有处理 `prefers-reduced-motion` 或系统的减少动效设置。
+
+三条约束的来源因此不同。纯透明度淡入对齐 AGenUI；位移动画也是前庭不适的主要诱因，Motion 的文档建议用透明度过渡替代它。`reduce` 下关闭沿用的是通用无障碍标准——Bootstrap 文档写明默认支持该媒体特性，WCAG 2.2 的 2.3.3 把“用 CSS `prefers-reduced-motion` 查询阻止动效”列为达标技术 C39，web.dev 给出的标准写法是在 `reduce` 下 `animation: none`——这一条超出了 A2UI 生态的现状。零特指度对应各家“样式不与宿主争层叠”的做法：它们靠自家类名前缀、自定义元素或 CSS 变量做到，本仓的骨架样式只有一条动画规则，用 `:where()` 的 0 特指度达到同一目的（MDN）。
+
+**修复前的实际问题**（Chrome 158 加载构建产物实测）：`prefers-reduced-motion: reduce` 下淡入照常播放；写在 SDK 注入之前的宿主规则 `.spinner { animation: spin 1s linear infinite }` 被 `.nexus-surface *` 整条覆盖，spinner 实际跑的是 `nexusFadeIn`。同特指度时后声明者胜，骨架样式因此会顶掉宿主放在 surface 里的加载、进度类动画。
+
+**代价**：`reduce` 下 SDK 只关闭自己的淡入，不替宿主关闭它自己的动画，那部分由宿主处理。不支持 `:where()` 的浏览器丢弃整条规则，表现为没有淡入、内容照常显示。淡入范围没有改，仍是新挂载的节点各播一次。没有像 AGenUI 那样提供 surface 级的动画开关：不注入即没有动效，宿主也可以用自己的 CSS 覆盖。

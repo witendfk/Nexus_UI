@@ -12,7 +12,7 @@ Nexus core/React/参考 server、独立宿主 Demo 已证明生成 → guard →
 
 **S3 已交付并验收（2026-10-28）**：传输无关 server runtime、唯一 surface 调度、Session v1、提交事实三态、访问准入、双端背压、资源预算与取消隔离。验收证据、公开入口迁移和限制见 [S3 验收报告](docs/tasks/S3-ACCEPTANCE.md)。
 
-**S4 已完成阶段验收（2026-10-30）**：框架无关 client、预览/提交/草稿隔离与恢复、Provider/Surface 分离（React API 2）及两处浏览器消费迁移。公开产物 headless 30 项 / React 联合 14 项，真实浏览器验证双 surface、输入/action、失败反馈与基本可访问性；本轮修复动作禁用向输入传播的 ARIA 语义问题。根构建/类型/lint/1190 项测试通过；全仓格式检查仍有 5 处既有问题。证据与边界见 [S4 验收报告](docs/tasks/S4-ACCEPTANCE.md)。四包仍为私有包，下一阶段 S5 验证当前产物仓外安装、兼容与完整发行门禁，尚未开工。
+**S4 已完成阶段验收（2026-10-30）**：框架无关 client、预览/提交/草稿隔离与恢复、Provider/Surface 分离（React API 2）及两处浏览器消费迁移。公开产物 headless 30 项 / React 联合 14 项，真实浏览器验证双 surface、输入/action、失败反馈与基本可访问性；本轮修复动作禁用向输入传播的 ARIA 语义问题。根构建/类型/lint/1190 项测试通过；全仓格式检查仍有 5 处既有问题。证据与边界见 [S4 验收报告](docs/tasks/S4-ACCEPTANCE.md)。四包仍为私有包。S5（当前产物仓外安装、兼容与完整发行门禁）进行中：S5.0–S5.3 已证明四包能在仓库之外经本地 tarball 安装、类型检查、构建并运行（2026-12-15）；S5.4 已在仓外项目里通过 PRD §5.1 用例、九类证伪清单、失败语义、业务中立与 Koa/非 Koa 路径对测（2026-12-16）；S5.5 已在最终产物上复跑浏览器关键路径，并完成仓外项目与独立宿主 Demo 的真实页面走查（2026-12-16）；CI 与发行结论归 S5.6–S5.7，细项、证据与未解决的发现见 [CURRENT](docs/tasks/CURRENT.md)。
 
 ```text
 Agent / LLM → A2UI v0.9 JSONL → Host guard → SSE
@@ -45,7 +45,9 @@ Nexus_UI/
 ├─ examples/
 │  ├─ playground-server/        参考服务（:3001）：演示 Catalog、LLM/mock 生成源、本地装配
 │  ├─ agent-demo/               Agent 宿主应用（占位，演示业务接入 SDK）
-│  └─ standalone-host-demo/     现有接入示例；后续 S5 契约验收参考
+│  └─ standalone-host-demo/     独立宿主接入示例（仓内，经 workspace 链接消费）
+├─ fixtures/            共享正常/非法 fixture、Session v1 oracle 与预算；sdk-install/ 是仓外安装夹具模板
+├─ scripts/release/     当次四包打包、产物检查（release:check）与仓外安装夹具运行器（fixture:install）
 ├─ specification/v0_9/  A2UI 官方上游快照（不进 workspace）
 └─ docs/                PRD → SPEC → ARCHITECTURE → DESIGN → tasks/CURRENT
 ```
@@ -80,7 +82,9 @@ pnpm format:check
 pnpm lint
 pnpm typecheck
 pnpm build
-pnpm test
+pnpm test                # 各包测试 + 发行脚本自身的测试
+pnpm release:check       # 当次四包产物检查（先构建四包）
+pnpm fixture:install     # 仓外安装夹具（先构建四包；需要安装其余依赖）
 ```
 
-测试通过仅证明当前仓库行为；SDK 的仓外可安装性与发行门禁仍需独立验收，mock 演示结果不代表真实业务收益。
+仓内测试只证明当前仓库行为。仓外安装由 `pnpm fixture:install` 在仓外项目里（`~/.cache/nexus-ui/install-fixture`，用完即删）把当次四包作为本地 tarball 安装，再做两种类型检查、浏览器构建、夹具用例与运行核对，不使用 workspace 链接，也不从 registry 取 `@nexus-ui/*`；模板与接入要点见 [fixtures/sdk-install](fixtures/sdk-install/README.md)。浏览器、兼容与发行门禁的进度见 [CURRENT](docs/tasks/CURRENT.md)。mock 演示结果不代表真实业务收益。

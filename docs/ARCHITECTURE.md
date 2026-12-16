@@ -29,15 +29,17 @@ Nexus_UI/
 ├─ web/nexus-playground/      开发者试验台前端，/api 代理到参考服务 3001
 ├─ examples/
 │  ├─ playground-server/      参考服务：演示 Catalog、LLM/mock 生成源、本地 Koa 装配（只经公开入口消费）
-│  ├─ standalone-host-demo/   公开入口接入与后续仓外验收载体
+│  ├─ standalone-host-demo/   独立宿主接入示例（仓内，经 workspace 链接消费公开入口）
 │  └─ agent-demo/             业务应用占位，由应用自行定义场景
+├─ fixtures/                  共享正常/非法 fixture、Session v1 oracle 与预算；sdk-install/ 是仓外安装夹具模板
+├─ scripts/release/           当次四包打包、产物检查（release:check）与仓外安装夹具运行器（fixture:install）
 ├─ specification/v0_9/        上游协议与指南快照
 └─ docs/                     PRD / SPEC / ARCHITECTURE / DESIGN / tasks/CURRENT
 ```
 
 当前依赖为 `react → core`、`client → core`、`server → core`、`playground-server → core + server`；两处浏览器均通过 `client` 处理网络会话（S4.3，2026-10-29）。`packages/nexus-client/` 已随 S4.1 创建（2026-10-28），会话/传输、视图隔离与恢复已实现，React Provider/Surface 已交付；两个示例已切换到 client；独立矩阵、联合与浏览器验收已完成，见 [S4-ACCEPTANCE](tasks/S4-ACCEPTANCE.md)。参考工厂显式装配自己的演示 Policy，SDK 缺省 Policy 保持中立。
 
-四包构建先清理各自 dist，再编译并完成现有 ESM import 修补；根 build/build:packages 串行执行，避免依赖包清理竞态；产物清单对照当前 src，防止源码迁出后遗留旧 listener、模型 SDK、业务模块或测试。此为 S1 产物卫生检查，不替代 S5 的仓外发行验收。
+四包构建先清理各自 dist，再由 tsc 以 NodeNext 直接产出，不做构建后修补；根 build/build:packages 串行执行，避免依赖包清理竞态。server 的产物清单测试对照当前 src（S1 的产物卫生检查），防止源码迁出后遗留旧 listener、模型 SDK、业务模块或测试。发行面由 `scripts/release/` 承担：`pnpm release:check` 把当次四包 `pnpm pack` 到仓外临时目录，核对清单、入口、依赖声明与逐模块加载副作用；`pnpm fixture:install` 在仓外项目里（`~/.cache/nexus-ui/install-fixture`，不放系统临时目录）用四个本地 tarball 安装，并做两种类型检查、构建、夹具用例与运行核对，不使用 workspace 链接（S5.3、S5.4，2026-12-16）。
 
 ### 2.1 已决策的目标包图
 
