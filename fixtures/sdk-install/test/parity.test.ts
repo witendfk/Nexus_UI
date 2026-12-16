@@ -1,0 +1,538 @@
+/**
+ * S5.4.6 可替换与路径对测。
+ *
+ * 路径对测：同一份宿主装配分别接到 Koa（`AgentAdapter` + SDK 的 `createAgentRouter`）与
+ * 原生 http（`createAgentRuntime` + 宿主自己的 SSE 写出）。同一组请求在两条路径上逐项比较：
+ * 流的形状（去掉每次运行都不同的 runId）、服务端提交基准、运行记录、宿主 handler 的调用。
+ *
+ * 可替换：生成源、Catalog、handler 的替换见 surfaces / falsify / neutrality 用例；这里替换
+ * transport——会话经进程内 transport（不经 HTTP）与经 HTTP 得到同样的结论。
+ *
+ * 已知差异（不在这里断言相等，见 docs/tasks/CURRENT.md 的 S5.4.6 结论）：SSE 慢消费保护
+ * 只在 SDK 的 Koa 发送层里；原生 http 宿主自己写 SSE 时没有这层保护。
+ */
+import assert from 'node:assert/strict';
+import { request as httpRequest } from 'node:http';
+import { test } from 'node:test';
+import type { SessionTransport } from '@nexus-ui/client';
+import { createInProcessTransport } from '../src/server/in-process-transport.js';
+import { NOTE_ACTION, NOTE_CATALOG_ID } from '../src/shared/catalog.js';
+import {
+  actionEnvelope,
+  contractOf,
+  createSession,
+  delay,
+  doneOf,
+  errorOf,
+  generate,
+  generateCommit,
+  post,
+  readJson,
+  readStream,
+  sendAction,
+  startHost,
+  startKoaHost,
+  streamFacts,
+} from './helpers/harness.js';
+import type { Commit, RunningHost, StreamResponse } from './helpers/harness.js';
+import type { HostServerOptions } from '../src/server/http.js';
+import type { StreamFaults } from '../src/server/stream.js';
+import type { HostStandIn } from '../src/shared/host.js';
+
+type Starter = (options?: HostServerOptions) => Promise<RunningHost>;
+
+/** 两条路径上可比较的事实：全部经 SDK 公开入口读取，runId 每次运行都不同，统一抹掉。 */
+async function facts(
+  host: RunningHost,
+  surfaceId: string,
+  ...streams: StreamResponse[]
+): Promise<Record<string, unknown>> {
+  const anonymous = (commit: Commit | undefined): unknown =>
+    commit === undefined ? null : { ...commit, runId: '<runId>' };
+  return {
+    streams: streams.map(streamFacts),
+    contract: await host.adapter.describeSurfaceContract(surfaceId),
+    runs: host.adapter.runManager.listBySurface(surfaceId).map((record) => ({
+      kind: record.kind,
+      state: record.state,
+      message: record.message,
+      commit: anonymous(record.commit),
+    })),
+    handlerCalls: host.assembly.standIn.handlerCalls,
+  };
+}
+
+/** 生成一个 surface，再按 `patch` 发一次 action，返回这次 action 的事实。 */
+async function afterGeneration(
+  host: RunningHost,
+  actionId: string,
+  patch: Parameters<typeof sendAction>[3] = {},
+): Promise<unknown> {
+  const { commit } = await generateCommit(host);
+  const stream = await sendAction(host, commit, actionId, patch);
+  return facts(host, commit.surfaceId, stream);
+}
+
+/** 挂起的 handler：每条路径各建一份（放行句柄不能跨宿主共用）。 */
+function suspendedHandler(): {
+  options: HostServerOptions;
+  began: Promise<void>;
+  release(): void;
+} {
+  let open!: () => void;
+  let markBegan!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const began = new Promise<void>((resolve) => {
+    markBegan = resolve;
+  });
+  const beforePatch: HostStandIn['beforePatch'] = async () => {
+    markBegan();
+    await gate;
+    return undefined;
+  };
+  const release = (): void => {
+    markBegan();
+    open();
+  };
+  return { options: { beforePatch }, began, release };
+}
+
+const envelopeFor = (commit: Commit, actionId: string): unknown =>
+  actionEnvelope({
+    name: NOTE_ACTION,
+    surfaceId: commit.surfaceId,
+    sourceComponentId: 'submitCard',
+    catalogHash: commit.catalogHash,
+    surfaceRevision: commit.surfaceRevision,
+    actionId,
+  });
+
+/** 绕过 fetch 直接发原始请求：可以不带 Content-Type、声明不实的长度。 */
+function rawPost(
+  host: RunningHost,
+  path: string,
+  body: string,
+  headers: Record<string, string>,
+): Promise<{ status: number; body: unknown }> {
+  const target = new URL(path, host.base);
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      { host: target.hostname, port: target.port, path: target.pathname, method: 'POST', headers },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => chunks.push(chunk));
+        response.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          resolve({
+            status: response.statusCode ?? 0,
+            body: text === '' ? null : JSON.parse(text),
+          });
+        });
+        response.on('error', reject);
+      },
+    );
+    request.on('error', reject);
+    request.end(body);
+  });
+}
+
+const JSON_TYPE = { 'content-type': 'application/json' };
+const MAX_BODY = 1024 * 1024;
+
+async function malformedRequests(host: RunningHost): Promise<unknown> {
+  const action = {
+    version: 'v0.9',
+    name: NOTE_ACTION,
+    surfaceId: 'surface-1',
+    sourceComponentId: 'submitCard',
+    timestamp: new Date(0).toISOString(),
+    context: {},
+  };
+  const nexus = {
+    sessionVersion: 1,
+    actionId: 'a',
+    surfaceRevision: 1,
+    catalogHash: `sha256:${'a'.repeat(64)}`,
+    inputs: [],
+  };
+  const cases: Array<[string, string, string, Record<string, string>]> = [
+    ['event：非法 JSON', '/api/a2ui/event', '{not json', JSON_TYPE],
+    ['event：数组请求体', '/api/a2ui/event', '[1,2]', JSON_TYPE],
+    ['event：缺少 Content-Type', '/api/a2ui/event', '{}', {}],
+    [
+      'event：缺少 nexus',
+      '/api/a2ui/event',
+      JSON.stringify({ message: { version: 'v0.9', action } }),
+      JSON_TYPE,
+    ],
+    [
+      'event：多余字段',
+      '/api/a2ui/event',
+      JSON.stringify({ message: { version: 'v0.9', action }, nexus, extra: 1 }),
+      JSON_TYPE,
+    ],
+    [
+      'event：revision 为 0',
+      '/api/a2ui/event',
+      JSON.stringify({
+        message: { version: 'v0.9', action },
+        nexus: { ...nexus, surfaceRevision: 0 },
+      }),
+      JSON_TYPE,
+    ],
+    [
+      'event：hash 格式非法',
+      '/api/a2ui/event',
+      JSON.stringify({
+        message: { version: 'v0.9', action },
+        nexus: { ...nexus, catalogHash: 'md5:zz' },
+      }),
+      JSON_TYPE,
+    ],
+    ['generate：非法 JSON', '/api/a2ui/generate', '{not json', JSON_TYPE],
+    ['generate：数组请求体', '/api/a2ui/generate', '[]', JSON_TYPE],
+    [
+      'generate：未知字段',
+      '/api/a2ui/generate',
+      JSON.stringify({ catalogId: NOTE_CATALOG_ID, extra: 1 }),
+      JSON_TYPE,
+    ],
+    [
+      'generate：message 不是字符串',
+      '/api/a2ui/generate',
+      JSON.stringify({ message: 5 }),
+      JSON_TYPE,
+    ],
+    [
+      'generate：catalogId 不是字符串',
+      '/api/a2ui/generate',
+      JSON.stringify({ catalogId: 7 }),
+      JSON_TYPE,
+    ],
+    [
+      'generate：声明的长度超过上限',
+      '/api/a2ui/generate',
+      '{}',
+      { ...JSON_TYPE, 'content-length': String(MAX_BODY + 1) },
+    ],
+  ];
+  const results: Record<string, unknown> = {};
+  for (const [label, path, body, headers] of cases)
+    results[label] = await rawPost(host, path, body, headers);
+  return results;
+}
+
+interface Scenario {
+  label: string;
+  /** 每条路径各跑一次；自己起宿主、自己收尾。 */
+  run(start: Starter): Promise<unknown>;
+}
+
+const SCENARIOS: readonly Scenario[] = [
+  {
+    label: '合法生成',
+    run: async (start) => {
+      const host = await start();
+      try {
+        return await facts(host, 'surface-1', await generate(host));
+      } finally {
+        await host.close();
+      }
+    },
+  },
+  { label: '合法 action', run: (start) => withHost(start, (host) => afterGeneration(host, 'a1')) },
+  {
+    label: '带输入的 action',
+    run: (start) =>
+      withHost(start, (host) =>
+        afterGeneration(host, 'a1', {
+          inputs: [{ componentId: 'scoreDial', property: 'score', value: 80 }],
+        }),
+      ),
+  },
+  {
+    label: '未声明的 action',
+    run: (start) => withHost(start, (host) => afterGeneration(host, 'a1', { name: 'restart' })),
+  },
+  {
+    label: '来源组件不对',
+    run: (start) =>
+      withHost(start, (host) => afterGeneration(host, 'a1', { sourceComponentId: 'summary' })),
+  },
+  {
+    label: '额外输入',
+    run: (start) =>
+      withHost(start, (host) =>
+        afterGeneration(host, 'a1', {
+          inputs: [
+            { componentId: 'scoreDial', property: 'score', value: 80 },
+            { componentId: 'summary', property: 'title', value: '篡改' },
+          ],
+        }),
+      ),
+  },
+  {
+    label: '旧 revision 与 hash 不符',
+    run: (start) =>
+      withHost(start, async (host) => {
+        const { commit } = await generateCommit(host);
+        const stale = await sendAction(host, commit, 'a1');
+        const current = (await contractOf(host, commit.surfaceId))!;
+        const wrongHash = await sendAction(host, { ...commit, surfaceRevision: current }, 'a2', {
+          catalogHash: `sha256:${'0'.repeat(64)}`,
+        });
+        return facts(host, commit.surfaceId, stale, wrongHash);
+      }),
+  },
+  {
+    label: 'handler 的 patch 非法',
+    run: (start) =>
+      withHost(start, (host) => afterGeneration(host, 'a1'), {
+        beforePatch: (action) => [
+          {
+            version: 'v0.9',
+            updateComponents: {
+              surfaceId: action.surfaceId,
+              components: [{ id: 'submitLabel', component: 'Button' }],
+            },
+          },
+        ],
+      }),
+  },
+  {
+    label: 'handler 抛错',
+    run: (start) =>
+      withHost(start, (host) => afterGeneration(host, 'a1'), {
+        beforePatch: () => {
+          throw new Error('库存服务不可用');
+        },
+      }),
+  },
+  {
+    label: '超过单次运行消息预算',
+    run: (start) =>
+      withHost(start, async (host) => facts(host, 'surface-1', await generate(host)), {
+        budgets: { maxMessagesPerRun: 2 },
+      }),
+  },
+  {
+    label: '生成被访问准入拒绝',
+    run: (start) =>
+      withHost(
+        start,
+        async (host) =>
+          readJson(await post(host.base, '/api/a2ui/generate', { catalogId: NOTE_CATALOG_ID })),
+        {
+          access: { generate: () => false, action: () => true },
+        },
+      ),
+  },
+  {
+    label: 'action 没有配置访问准入',
+    run: (start) =>
+      withHost(
+        start,
+        async (host) => {
+          const { commit } = await generateCommit(host);
+          return readJson(await post(host.base, '/api/a2ui/event', envelopeFor(commit, 'a1')));
+        },
+        { access: { generate: () => true } },
+      ),
+  },
+  {
+    label: '未注册的 Catalog',
+    run: (start) =>
+      withHost(start, async (host) =>
+        readJson(
+          await post(host.base, '/api/a2ui/generate', { catalogId: 'https://example.com/unknown' }),
+        ),
+      ),
+  },
+  { label: '请求体不合法（13 种）', run: (start) => withHost(start, malformedRequests) },
+  {
+    label: '同一 surface 排队已满',
+    run: async (start) => {
+      const hang = suspendedHandler();
+      const host = await start({ budgets: { maxQueuedPerSurface: 1 }, ...hang.options });
+      try {
+        const { commit } = await generateCommit(host);
+        const first = post(host.base, '/api/a2ui/event', envelopeFor(commit, 'q1'));
+        await hang.began;
+        const second = post(host.base, '/api/a2ui/event', envelopeFor(commit, 'q2'));
+        await delay(30);
+        const third = await readJson(
+          await post(host.base, '/api/a2ui/event', envelopeFor(commit, 'q3')),
+        );
+        hang.release();
+        const streams = [await readStream(await first), await readStream(await second)];
+        return { third, ...(await facts(host, commit.surfaceId, ...streams)) };
+      } finally {
+        hang.release();
+        await host.close();
+      }
+    },
+  },
+  {
+    label: '客户端中途断开',
+    run: async (start) => {
+      const hang = suspendedHandler();
+      const host = await start(hang.options);
+      try {
+        const { commit } = await generateCommit(host);
+        const controller = new AbortController();
+        const response = await fetch(new URL('/api/a2ui/event', host.base), {
+          method: 'POST',
+          headers: JSON_TYPE,
+          body: JSON.stringify(envelopeFor(commit, 'c1')),
+          signal: controller.signal,
+        });
+        const reader = response.body!.getReader();
+        await reader.read();
+        await hang.began;
+        controller.abort();
+        hang.release();
+        await delay(60);
+        return facts(host, commit.surfaceId);
+      } finally {
+        hang.release();
+        await host.close();
+      }
+    },
+  },
+];
+
+async function withHost(
+  start: Starter,
+  body: (host: RunningHost) => Promise<unknown>,
+  options: HostServerOptions = {},
+): Promise<unknown> {
+  const host = await start(options);
+  try {
+    return await body(host);
+  } finally {
+    await host.close();
+  }
+}
+
+for (const scenario of SCENARIOS) {
+  test(`Koa 与原生 http 结论相同：${scenario.label}`, async () => {
+    const koa = await scenario.run(startKoaHost);
+    const raw = await scenario.run(startHost);
+    assert.deepEqual(raw, koa);
+  });
+}
+
+test('证伪对测本身：两条路径的 runId 确实不同而被抹掉；任何一项事实不同都会被比出来', async (context) => {
+  const koa = await startKoaHost();
+  const raw = await startHost();
+  context.after(() => koa.close());
+  context.after(() => raw.close());
+
+  // 同一次合法生成：runId 不同，其余事实相同——相等不是因为没有可比的东西。
+  const koaStream = await generate(koa);
+  const rawStream = await generate(raw);
+  assert.notEqual(koaStream.runId, rawStream.runId, '前提：两次运行的 runId 不同');
+  assert.deepEqual(streamFacts(rawStream), streamFacts(koaStream));
+  assert.ok(
+    JSON.stringify(streamFacts(koaStream)).includes('createSurface'),
+    '前提：事实里带着流的内容',
+  );
+
+  // 被拒的流与合法的流不同：比较对“结论不同”敏感。
+  const commit = doneOf(koaStream)!;
+  const rejected = await sendAction(koa, commit, 'x', { name: 'restart' });
+  assert.notDeepEqual(streamFacts(rejected), streamFacts(koaStream));
+  assert.equal(errorOf(rejected)?.code, 'RUN_ADMISSION_REJECTED');
+
+  // 换掉一项装配（消息预算），同一请求的事实不同。
+  const limited = await startHost({ budgets: { maxMessagesPerRun: 2 } });
+  context.after(() => limited.close());
+  assert.notDeepEqual(streamFacts(await generate(limited)), streamFacts(rawStream));
+});
+
+test('transport 可替换：同一个宿主上，进程内 transport 与 HTTP transport 的结论一致', async (context) => {
+  const host = await startHost();
+  context.after(() => host.close());
+  const httpFaults: StreamFaults = host.faults!;
+  const inProcessFaults: StreamFaults = {};
+  const inProcess = createInProcessTransport(host.runtime!, inProcessFaults);
+
+  /**
+   * 经会话走一遍：生成 → 写回输入 → 提交 → 再发一次被拒的提交。
+   * `between` 在生成之后、提交之前执行（用来只对提交阶段丢 done）。返回去掉 runId 的结论。
+   */
+  const walk = async (
+    transport: SessionTransport | undefined,
+    between: () => void = () => {},
+  ): Promise<unknown> => {
+    host.assembly.standIn.handlerCalls.length = 0;
+    const { session } = createSession({ host, ...(transport === undefined ? {} : { transport }) });
+    try {
+      const generated = await session.generate({ catalogId: NOTE_CATALOG_ID });
+      assert.equal(generated.status, 'committed');
+      const { surfaceId } = generated;
+      assert.equal(
+        session.runtime.setInputValue('scoreDial', surfaceId, 'score', 80),
+        true,
+        '写回输入',
+      );
+      between();
+      const actioned = await session.action({
+        surfaceId,
+        name: NOTE_ACTION,
+        sourceComponentId: 'submitCard',
+      });
+      const denied = await session.action({
+        surfaceId,
+        name: 'restart',
+        sourceComponentId: 'submitCard',
+      });
+      const surface = session.getSurface(surfaceId);
+      // 同一个宿主上每走一遍都会新建 surface、推进 revision：这些随遍数变化的标识抹掉，只比结论。
+      const anonymize = (value: unknown): unknown =>
+        JSON.parse(
+          JSON.stringify(value, (_key, item) =>
+            typeof item === 'string' ? item.replace(/surface-\d+/g, 'surface-N') : item,
+          ),
+        );
+      return {
+        actioned: anonymize({
+          status: actioned.status,
+          revisionAdvanced:
+            actioned.status === 'committed'
+              ? actioned.commit.surfaceRevision > generated.commit.surfaceRevision
+              : null,
+          reason: 'reason' in actioned ? actioned.reason : null,
+        }),
+        denied: anonymize(denied),
+        phase: surface?.phase,
+        actionOpen: surface?.actionOpen,
+        handlerCalls: anonymize(host.assembly.standIn.handlerCalls),
+      };
+    } finally {
+      session.dispose();
+      httpFaults.dropDoneFrame = false;
+      inProcessFaults.dropDoneFrame = false;
+    }
+  };
+
+  const overHttp = await walk(undefined);
+  assert.equal((overHttp as { actioned: { status: string } }).actioned.status, 'committed');
+  assert.deepEqual(await walk(inProcess), overHttp);
+
+  // done 帧丢失时两种 transport 结论相同：都不采信，报告失同步；之后的提交被门控，handler 只执行了一次。
+  const lostOverHttp = await walk(undefined, () => {
+    httpFaults.dropDoneFrame = true;
+  });
+  assert.equal((lostOverHttp as { actioned: { status: string } }).actioned.status, 'desync');
+  assert.equal((lostOverHttp as { actionOpen: boolean | undefined }).actionOpen, false);
+  assert.equal((lostOverHttp as { handlerCalls: unknown[] }).handlerCalls.length, 1);
+  assert.deepEqual(
+    await walk(inProcess, () => {
+      inProcessFaults.dropDoneFrame = true;
+    }),
+    lostOverHttp,
+  );
+});

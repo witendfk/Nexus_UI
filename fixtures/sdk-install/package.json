@@ -1,0 +1,43 @@
+{
+  "name": "nexus-sdk-install-fixture",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Nexus UI 仓外安装夹具：只依赖四个本地 tarball 与公开根入口，模拟宿主自己的 React + Node 项目。",
+  "packageManager": "pnpm@__PNPM_VERSION__",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.bundler.json --noEmit",
+    "build": "vite build",
+    "start": "tsx src/server/main.ts",
+    "test": "node --import tsx --test --test-reporter=tap \"test/**/*.test.ts\" \"test/**/*.test.tsx\""
+  },
+  "dependencies": {
+    "@nexus-ui/client": "file:./tarballs/__TARBALL_client__",
+    "@nexus-ui/core": "file:./tarballs/__TARBALL_core__",
+    "@nexus-ui/react": "file:./tarballs/__TARBALL_react__",
+    "@nexus-ui/server": "file:./tarballs/__TARBALL_server__",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/jsdom": "^21.1.7",
+    "@types/koa": "^2.15.0",
+    "@types/node": "^24",
+    "@types/react": "^18.3.5",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "jsdom": "^24.1.3",
+    "koa": "^2.16.4",
+    "tsx": "^4.19.2",
+    "typescript": "^5.5.4",
+    "vite": "^5.4.2"
+  },
+  "pnpm": {
+    "overrides": {
+      "@nexus-ui/core": "file:./tarballs/__TARBALL_core__"
+    }
+  }
+}

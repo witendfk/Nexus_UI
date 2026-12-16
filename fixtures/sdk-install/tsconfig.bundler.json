@@ -1,0 +1,8 @@
+{
+  "//": "Vite 工程常见的解析方式：与 NodeNext 并列再类型检查一遍，确认两种宿主都能消费四包类型。",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler"
+  }
+}

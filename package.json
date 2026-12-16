@@ -17,13 +17,16 @@
     "build": "pnpm -r --workspace-concurrency=1 build",
     "build:packages": "pnpm --filter \"./packages/*\" --workspace-concurrency=1 build",
     "build:web": "pnpm --filter @nexus-ui/playground build",
-    "test": "pnpm -r --if-present test",
+    "test": "pnpm -r --if-present test && pnpm test:release",
     "test:coverage": "pnpm --filter @nexus-ui/core test:coverage",
     "typecheck": "pnpm -r --if-present typecheck",
     "lint": "eslint . --ext .ts,.tsx,.cjs",
     "lint:fix": "eslint . --ext .ts,.tsx,.cjs --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "test:release": "node --test \"scripts/release/*.test.mjs\"",
+    "release:check": "pnpm build:packages && node scripts/release/check-artifacts.mjs",
+    "fixture:install": "pnpm build:packages && node scripts/release/run-install-fixture.mjs",
     "clean": "pnpm -r --if-present exec rm -rf dist .tsbuildinfo coverage"
   },
   "devDependencies": {

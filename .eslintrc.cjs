@@ -48,6 +48,11 @@ module.exports = {
       files: ['**/tests/**', '**/*.test.ts', '**/*.test.tsx', '**/*.spec.ts'],
       rules: { 'no-console': 'off' },
     },
+    // 仓外安装夹具模板：模拟宿主自己的工程，服务端的启动日志属于正常输出
+    {
+      files: ['fixtures/sdk-install/**'],
+      rules: { 'no-console': 'off' },
+    },
     // CJS 配置文件自身
     {
       files: ['*.cjs', '*.js'],
