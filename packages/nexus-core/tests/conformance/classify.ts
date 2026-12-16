@@ -49,7 +49,11 @@ interface OfficialCase {
   data: unknown;
 }
 
-function classifyCase(file: string, isClientToServer: boolean, testCase: OfficialCase): ConformanceEntry {
+function classifyCase(
+  file: string,
+  isClientToServer: boolean,
+  testCase: OfficialCase,
+): ConformanceEntry {
   const protocol = validateProtocolMessage(testCase.data);
   const protocolOk = protocol.ok;
   const profileError = protocolOk
@@ -140,5 +144,7 @@ export function buildConformanceReport(): ConformanceReport {
 
 import { readdirSync } from 'node:fs';
 function readdirSyncSafe(dir: string): string[] {
-  return readdirSync(dir).filter((f) => f.endsWith('.json') || f.endsWith('.jsonl')).sort();
+  return readdirSync(dir)
+    .filter((f) => f.endsWith('.json') || f.endsWith('.jsonl'))
+    .sort();
 }

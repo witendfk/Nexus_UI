@@ -24,9 +24,7 @@ export class JSONLBuffer {
   private overflowing = false;
   private discardedLength = 0;
 
-  constructor(
-    private readonly onOversizedLine?: (info: OversizedLineInfo) => void,
-  ) {}
+  constructor(private readonly onOversizedLine?: (info: OversizedLineInfo) => void) {}
 
   /** 喂入一段流文本，返回其中所有完整 JSONL 行（不含末尾半行）。空行跳过。 */
   push(chunk: string): string[] {

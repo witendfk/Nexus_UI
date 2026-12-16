@@ -146,10 +146,7 @@ describe('buildTree', () => {
     for (let level = 0; level < depth; level++) {
       for (const branch of ['a', 'b'] as const) {
         const nextLevel = level + 1;
-        const children =
-          nextLevel === depth
-            ? ['leaf']
-            : [id(nextLevel, 'a'), id(nextLevel, 'b')];
+        const children = nextLevel === depth ? ['leaf'] : [id(nextLevel, 'a'), id(nextLevel, 'b')];
         components[id(level, branch)] = { id: id(level, branch), component: 'Column', children };
       }
     }
@@ -233,7 +230,11 @@ describe('buildTree', () => {
     const depth = 50_000;
     const components: Record<string, Component> = {};
     for (let i = 0; i < depth; i++) {
-      components[`n${i}`] = { id: `n${i}`, component: 'Column', child: i === depth - 1 ? undefined : `n${i + 1}` };
+      components[`n${i}`] = {
+        id: `n${i}`,
+        component: 'Column',
+        child: i === depth - 1 ? undefined : `n${i + 1}`,
+      };
     }
     components['root'] = components['n0'];
     // 默认 maxDepth=1000：构建完成（不溢出），深层全部占位
@@ -298,5 +299,4 @@ describe('buildTree', () => {
     for (let i = 0; i < depth; i++) node = node.children![0]!;
     expect(node.props.text).to.equal('bottom');
   });
-
 });

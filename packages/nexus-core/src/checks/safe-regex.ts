@@ -55,7 +55,12 @@ const SPACE_RANGES: Ranges = [
   [0xfeff, 0xfeff],
 ];
 // `.`（无 s 标志）：除行终止符外任意字符
-const DOT_RANGES: Ranges = [[0x0a, 0x0a], [0x0d, 0x0d], [0x2028, 0x2028], [0x2029, 0x2029]];
+const DOT_RANGES: Ranges = [
+  [0x0a, 0x0a],
+  [0x0d, 0x0d],
+  [0x2028, 0x2028],
+  [0x2029, 0x2029],
+];
 
 function negateRanges(ranges: Ranges): Ranges {
   const out: Array<[number, number]> = [];
@@ -111,7 +116,10 @@ const enum AssertKind {
 }
 
 class RegexSyntaxError extends Error {
-  constructor(readonly status: Exclude<RegexSyntaxStatus, 'ok'>, message: string) {
+  constructor(
+    readonly status: Exclude<RegexSyntaxStatus, 'ok'>,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -283,7 +291,11 @@ class Parser {
       case '\0':
         throw new RegexSyntaxError('unsupported', 'pattern 含原始 NUL 字符');
       default:
-        return { t: 'char', ranges: [[ch.codePointAt(0) as number, ch.codePointAt(0) as number]], negated: false };
+        return {
+          t: 'char',
+          ranges: [[ch.codePointAt(0) as number, ch.codePointAt(0) as number]],
+          negated: false,
+        };
     }
   }
 

@@ -200,5 +200,4 @@ describe('A2UI protocol / profile boundary', () => {
       expect(rejection?.message).to.include('__proto__');
     }
   });
-
 });

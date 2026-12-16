@@ -4,11 +4,7 @@ import {
   checkRegexSyntax,
   compileBoundedRegExp,
 } from '../src/checks/safe-regex';
-import {
-  compileSafeRegExp,
-  getFirstFailedCheck,
-  getRegexPatternRejection,
-} from '../src/checks';
+import { compileSafeRegExp, getFirstFailedCheck, getRegexPatternRejection } from '../src/checks';
 
 /**
  * L0-02 证伪基线：
@@ -133,7 +129,15 @@ describe('safe-regex · 校验/求值统一口径', () => {
   });
 
   it('合法但 Profile 不支持：反向引用 / 环视 / 命名组 / \\p', () => {
-    for (const pattern of ['(a)\\1', '(?=x)a', '(?!x)a', '(?<=x)a', '(?<name>x)', '\\p{L}+', 'a\\ck']) {
+    for (const pattern of [
+      '(a)\\1',
+      '(?=x)a',
+      '(?!x)a',
+      '(?<=x)a',
+      '(?<name>x)',
+      '\\p{L}+',
+      'a\\ck',
+    ]) {
       expect(checkRegexSyntax(pattern), pattern).to.equal('unsupported');
       expect(getRegexPatternRejection(pattern), pattern).to.include('不支持');
       expect(compileSafeRegExp(pattern), pattern).to.equal(null);
