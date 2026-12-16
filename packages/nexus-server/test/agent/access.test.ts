@@ -71,10 +71,13 @@ function runtime(options: Partial<AgentRuntimeOptions> = {}) {
       return generationSource(request.surfaceId);
     },
     actionHandlers: new Map([
-      [`${TEST_CATALOG_ID}:submit`, () => {
-        handlerCalls += 1;
-        return [];
-      }],
+      [
+        `${TEST_CATALOG_ID}:submit`,
+        () => {
+          handlerCalls += 1;
+          return [];
+        },
+      ],
     ]),
     ...options,
   });
@@ -133,7 +136,11 @@ describe('S3.5.2 生成请求的访问准入（入队前拒绝）', () => {
     const { instance } = runtime({ access: undefined });
     const outcome = await instance.generate({ catalogId: 'https://example.com/not-registered' });
     assert.ok(!outcome.accepted);
-    assert.equal(outcome.code, 'GENERATE_ACCESS_NOT_CONFIGURED', '不得以 catalog 未注册 泄露探测结果');
+    assert.equal(
+      outcome.code,
+      'GENERATE_ACCESS_NOT_CONFIGURED',
+      '不得以 catalog 未注册 泄露探测结果',
+    );
   });
 
   it('放行后正常执行：与缺省拒绝形成可证伪对照', async () => {

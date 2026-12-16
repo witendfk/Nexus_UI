@@ -4,10 +4,7 @@ import { describe, it } from 'node:test';
 import type Koa from 'koa';
 import { createAgentRuntime } from '../../src/runtime/runtime-facade';
 import { sendAgentRun } from '../../src/api/send-messages';
-import {
-  TEST_CATALOG_ID,
-  createTestRegistry,
-} from '../../tests/helpers/test-catalog';
+import { TEST_CATALOG_ID, createTestRegistry } from '../../tests/helpers/test-catalog';
 import { allowAllAccess } from '../../tests/helpers/access';
 
 /**
@@ -78,11 +75,7 @@ describe('S3.6.3 SSE 有界背压', () => {
     const emittedAtPause = emitted;
     assert.ok(emittedAtPause > 0, '闸门合上前已有事件产出');
     await sleep(150);
-    assert.equal(
-      emitted,
-      emittedAtPause,
-      '闸门暂停期间任务不得继续产出事件（不无限预取）',
-    );
+    assert.equal(emitted, emittedAtPause, '闸门暂停期间任务不得继续产出事件（不无限预取）');
     unsubscribe();
 
     // 慢消费超硬上限：明确失败（AGENT_STREAM_ERROR），不是静默截断或空输出。

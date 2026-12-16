@@ -13,10 +13,7 @@ import {
   validateDynamicMediaPolicy,
 } from '../src/agent/policy/media-policy';
 import { validateWorkflowPolicy } from '../src/agent/policy/workflow-policy';
-import {
-  NEXUS_BASIC_TASK_CATALOG,
-  agentCatalogRegistry,
-} from '../src/agent/catalog';
+import { NEXUS_BASIC_TASK_CATALOG, agentCatalogRegistry } from '../src/agent/catalog';
 
 describe('playground demo policy layer', () => {
   it('keeps cross-field component semantics out of the catalog capability contract', () => {
