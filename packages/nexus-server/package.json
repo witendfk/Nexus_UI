@@ -3,6 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "description": "Nexus UI server SDK：Agent 装配、guard、SSE 传输与宿主显式注入契约（参考服务在 examples/playground-server）。",
+  "license": "Apache-2.0",
+  "author": "witendfk",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/witendfk/Nexus_UI.git",
+    "directory": "packages/nexus-server"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

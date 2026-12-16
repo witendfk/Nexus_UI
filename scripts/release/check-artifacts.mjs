@@ -3,7 +3,8 @@
  * Nexus UI —— 发行产物检查（S5.0 起，S5.2.5 加逐模块探针）。
  *
  * 把当次四包 pnpm pack 到仓外临时目录，只看解包后的产物：清单、入口、原生可解析性、
- * 依赖声明、source map、engines、加载声明，以及 dist 内每个模块在 Node 下的加载副作用。
+ * 依赖声明、source map、engines、加载声明、发行元数据（许可、许可全文、仓库与作者），
+ * 以及 dist 内每个模块在 Node 下的加载副作用。
  * 不改版本、不提交 tarball、不触碰 workspace 消费方的依赖声明。
  *
  * 用法：
@@ -22,6 +23,7 @@ import {
   compareDirectories,
   inspectPackage,
   inspectRootEngines,
+  isSpdxLike,
   listFiles,
 } from './artifact-rules.mjs';
 import { checkLoadSideEffects } from './load-probe.mjs';
@@ -96,8 +98,21 @@ function main() {
   const nodeMajor = Number(readFileSync(join(repoRoot, '.nvmrc'), 'utf8').trim());
   const pnpmMatch = /pnpm@(\d+)/.exec(rootManifest.packageManager ?? '');
   const pnpmMajor = pnpmMatch === null ? undefined : Number(pnpmMatch[1]);
-  const expectations = { rootEngines: rootManifest.engines ?? {}, nodeMajor };
+  const expectations = {
+    rootEngines: rootManifest.engines ?? {},
+    nodeMajor,
+    rootLicensePath: join(repoRoot, 'LICENSE'),
+  };
   const rootFindings = inspectRootEngines(rootManifest.engines, { nodeMajor, pnpmMajor });
+  if (!isSpdxLike(rootManifest.license)) {
+    rootFindings.push({
+      rule: 'license',
+      message: '根 package.json 的 license 须是 SPDX 许可标识符',
+    });
+  }
+  if (!existsSync(expectations.rootLicensePath)) {
+    rootFindings.push({ rule: 'license-file', message: '仓库根没有 LICENSE' });
+  }
   const tempRoot = mkdtempSync(join(tmpdir(), 'nexus-artifacts-'));
 
   try {

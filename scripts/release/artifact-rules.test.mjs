@@ -6,7 +6,17 @@
  * 拒绝，避免夹具本身不合法造成的假阳性。加载探针用真实子进程跑。
  */
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -15,6 +25,7 @@ import {
   compareDirectories,
   inspectPackage,
   inspectRootEngines,
+  isSpdxLike,
   matchesFilesEntry,
   packageNameOf,
   shipsOwnTypes,
@@ -47,6 +58,9 @@ function makePackage() {
   const manifest = {
     name: '@nexus-ui/fake',
     version: '0.1.0',
+    license: 'Apache-2.0',
+    author: 'fake-author',
+    repository: { type: 'git', url: 'git+https://example.com/fake.git' },
     type: 'module',
     main: './dist/index.js',
     types: './dist/index.d.ts',
@@ -58,6 +72,7 @@ function makePackage() {
   };
   write(dir, 'package.json', JSON.stringify(manifest));
   write(dir, 'README.md', '# fake\n');
+  write(dir, 'LICENSE', 'Apache License\nVersion 2.0\n(test placeholder, not the license text)\n');
   write(dir, 'dist/util.js', 'export const util = 1;\n');
   write(dir, 'dist/util.d.ts', 'export declare const util: number;\n');
   write(dir, 'dist/index.d.ts', 'export declare const value: string;\n');
@@ -427,6 +442,104 @@ test('engines：根声明须覆盖 .nvmrc 与 packageManager 的主版本', () =
     inspectRootEngines({}, { nodeMajor: 24, pnpmMajor: 9 }).map(({ message }) => message),
     ['根 engines.node 未声明', '根 engines.pnpm 未声明'],
   );
+});
+
+/** 带上仓库根 LICENSE 位置的核对：包内许可全文必须与它逐字一致。 */
+const findingsWithRootLicense = (rootLicensePath, dir) =>
+  inspectPackage(dir, { ...EXPECTATIONS, rootLicensePath });
+
+test('发行元数据：license 缺失或不是 SPDX 标识符都被拒绝；合法标识符与表达式通过', () => {
+  for (const [patch, why] of [
+    [{ license: undefined }, '未声明'],
+    [{ license: 'UNLICENSED' }, 'npm 的「无许可」占位'],
+    [{ license: 'SEE LICENSE IN LICENSE.md' }, '不是 SPDX'],
+    [{ license: 'MIT OR' }, '表达式结尾是运算符'],
+    [{ license: '' }, '空串'],
+  ]) {
+    const pkg = makePackage();
+    pkg.setManifest(patch);
+    // 证明篡改生效：读回清单确认字段确实是被测的值
+    const written = JSON.parse(readFileSync(join(pkg.dir, 'package.json'), 'utf8')).license;
+    assert.equal(written, patch.license, why);
+    assert.deepEqual(rulesOf(pkg.dir), ['license'], why);
+  }
+  for (const license of ['MIT', 'Apache-2.0', 'MIT OR Apache-2.0', '(MIT OR Apache-2.0)']) {
+    const pkg = makePackage();
+    pkg.setManifest({ license });
+    assert.deepEqual(rulesOf(pkg.dir), [], license);
+  }
+});
+
+test('许可全文：没有 LICENSE、LICENSE 为空、与仓库根的不一致都被拒绝；一致时通过', () => {
+  const missing = makePackage();
+  missing.remove('LICENSE');
+  assert.equal(existsSync(join(missing.dir, 'LICENSE')), false);
+  assert.deepEqual(rulesOf(missing.dir), ['license-file']);
+
+  const empty = makePackage();
+  empty.write('LICENSE', '');
+  assert.equal(statSync(join(empty.dir, 'LICENSE')).size, 0);
+  assert.deepEqual(rulesOf(empty.dir), ['license-file']);
+
+  const text = readFileSync(join(makePackage().dir, 'LICENSE'), 'utf8');
+  const root = tempDir();
+  write(root, 'LICENSE', text);
+  const same = makePackage();
+  assert.equal(readFileSync(join(same.dir, 'LICENSE'), 'utf8'), text);
+  assert.deepEqual(findingsWithRootLicense(join(root, 'LICENSE'), same.dir), []);
+
+  const drifted = makePackage();
+  drifted.write('LICENSE', `${text}// changed\n`);
+  const driftedRules = findingsWithRootLicense(join(root, 'LICENSE'), drifted.dir);
+  assert.deepEqual(
+    driftedRules.map(({ rule }) => rule),
+    ['license-file'],
+  );
+  assert.match(driftedRules[0].file, /^LICEN[SC]E/);
+
+  const noRoot = findingsWithRootLicense(join(root, 'missing', 'LICENSE'), makePackage().dir);
+  assert.deepEqual(
+    noRoot.map(({ rule }) => rule),
+    ['license-file'],
+  );
+});
+
+test('repository 与 author：缺失、空白、形状不对都被拒绝；字符串与对象两种写法都通过', () => {
+  for (const [field, patch, why] of [
+    ['repository', { repository: undefined }, '未声明'],
+    ['repository', { repository: '' }, '空串'],
+    ['repository', { repository: { type: 'git' } }, '对象缺 url'],
+    ['repository', { repository: ['git'] }, '数组'],
+    ['author', { author: undefined }, '未声明'],
+    ['author', { author: '   ' }, '空白'],
+    ['author', { author: { email: 'a@example.com' } }, '对象缺 name'],
+  ]) {
+    const pkg = makePackage();
+    pkg.setManifest(patch);
+    // 证明篡改生效：读回清单确认字段确实是被测的值
+    const written = JSON.parse(readFileSync(join(pkg.dir, 'package.json'), 'utf8'))[field];
+    assert.deepEqual(written, patch[field], `${field} ${why}`);
+    assert.deepEqual(rulesOf(pkg.dir), [field], `${field} ${why}`);
+  }
+  for (const patch of [
+    { repository: 'https://example.com/fake', author: 'Someone' },
+    {
+      repository: { type: 'git', url: 'git+https://example.com/fake.git', directory: 'x' },
+      author: { name: 'Someone', email: 'a@example.com' },
+    },
+  ]) {
+    const pkg = makePackage();
+    pkg.setManifest(patch);
+    assert.deepEqual(rulesOf(pkg.dir), []);
+  }
+});
+
+test('isSpdxLike：占位值、运算符开头或结尾、非字符串都不是许可', () => {
+  assert.equal(isSpdxLike('MIT'), true);
+  assert.equal(isSpdxLike('Apache-2.0'), true);
+  for (const bad of ['OR MIT', 'MIT OR', 'UNLICENSED', 'NOASSERTION', 'AND', '', 42, null]) {
+    assert.equal(isSpdxLike(bad), false, String(bad));
+  }
 });
 
 test('compareDirectories：路径集合与内容都一致才算一致', () => {

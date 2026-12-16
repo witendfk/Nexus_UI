@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Nexus UI —— 消费 A2UI v0.9 流式协议、渐进渲染为原生 UI 的运行时框架（参考实现 + 对话式生成示例）",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=24",
@@ -37,6 +38,7 @@
     "only-allow": "^1.2.1",
     "prettier": "^3.3.3",
     "tsx": "^4.19.2",
-    "typescript": "^5.5.4"
+    "typescript": "^5.5.4",
+    "validate-npm-package-license": "^4.0.0"
   }
 }

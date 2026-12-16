@@ -3,6 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "description": "Nexus UI client —— 框架无关的 A2UI 会话控制器：稳定 runtime、per-surface 状态订阅、生成/action 门控、可注入 fetch/SSE transport。",
+  "license": "Apache-2.0",
+  "author": "witendfk",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/witendfk/Nexus_UI.git",
+    "directory": "packages/nexus-client"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

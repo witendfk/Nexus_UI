@@ -3,6 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "description": "Nexus UI React 渲染层 —— ReactRenderer + 标准组件 + Provider + 事件接入。",
+  "license": "Apache-2.0",
+  "author": "witendfk",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/witendfk/Nexus_UI.git",
+    "directory": "packages/nexus-react"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

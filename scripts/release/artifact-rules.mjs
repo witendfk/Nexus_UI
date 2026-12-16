@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import validateNpmPackageLicense from 'validate-npm-package-license';
 
 /** npm 始终随包发布的文件；即使没写进 files 也不算越界。 */
 export const ALWAYS_INCLUDED = new Set([
@@ -145,6 +146,35 @@ function coversMajor(declared, major) {
 
 function hashFile(path) {
   return createHash('sha256').update(readFileSync(path)).digest('hex');
+}
+
+/**
+ * 是否为 SPDX 许可标识符或表达式（MIT、Apache-2.0、MIT OR Apache-2.0）。用 npm 发布时自带的
+ * 校验器判断，与 registry 的口径一致。只接受 SPDX：npm 同样放行的「UNLICENSED」与
+ * 「SEE LICENSE IN <文件>」不算声明了许可。
+ */
+export function isSpdxLike(value) {
+  if (typeof value !== 'string') return false;
+  const result = validateNpmPackageLicense(value);
+  return result.validForNewPackages === true && result.spdx === true;
+}
+
+/** 包根的许可全文文件名（npm 始终随包发布）。 */
+const LICENSE_FILE = /^(?:LICEN[SC]E|LICEN[SC]E\.(?:md|txt))$/i;
+
+/** repository 字段的 url：字符串直接就是地址，对象取其 url；形状不对返回 undefined。 */
+function repositoryUrlOf(repository) {
+  if (typeof repository === 'string') return repository;
+  if (repository === null || typeof repository !== 'object' || Array.isArray(repository))
+    return undefined;
+  return typeof repository.url === 'string' ? repository.url : undefined;
+}
+
+/** author 字段的名字：字符串直接就是署名，对象取其 name；形状不对返回 undefined。 */
+function authorNameOf(author) {
+  if (typeof author === 'string') return author;
+  if (author === null || typeof author !== 'object' || Array.isArray(author)) return undefined;
+  return typeof author.name === 'string' ? author.name : undefined;
 }
 
 function isFileInside(root, path) {
@@ -390,6 +420,41 @@ export function inspectPackage(pkgDir, expectations = {}, { resolveFrom = pkgDir
       'engines-mismatch',
       `engines.pnpm 为 "${engines.pnpm}"，与根 package.json 的 "${expectedPnpm}" 不一致`,
     );
+  }
+
+  // 8. 发行元数据：license 须是 SPDX 标识符；声明了许可，许可全文须随包并与仓库根的 LICENSE
+  //    一致（expectations.rootLicensePath 给出根 LICENSE 的位置）；repository 与 author 须声明
+  if (manifest.license === undefined) {
+    add('license', '未声明 license：发布包须以 SPDX 许可标识符声明许可');
+  } else if (!isSpdxLike(manifest.license)) {
+    add('license', `license "${String(manifest.license)}" 不是 SPDX 许可标识符或表达式`);
+  }
+  if (manifest.license !== undefined) {
+    const shipped = files.filter((file) => !file.includes('/') && LICENSE_FILE.test(file));
+    const rootLicense = expectations.rootLicensePath;
+    if (shipped.length === 0) {
+      add('license-file', '声明了许可，但包内没有 LICENSE：许可全文须随包一起到达使用方');
+    } else if (statSync(join(pkgDir, shipped[0])).size === 0) {
+      add('license-file', 'LICENSE 是空文件', shipped[0]);
+    } else if (rootLicense !== undefined) {
+      if (!existsSync(rootLicense)) {
+        add(
+          'license-file',
+          `仓库根没有 LICENSE（期望在 ${rootLicense}），无法核对包内许可全文`,
+          shipped[0],
+        );
+      } else if (hashFile(join(pkgDir, shipped[0])) !== hashFile(rootLicense)) {
+        add('license-file', '包内 LICENSE 与仓库根的 LICENSE 不一致', shipped[0]);
+      }
+    }
+  }
+  const repositoryUrl = repositoryUrlOf(manifest.repository);
+  if (repositoryUrl === undefined || repositoryUrl.trim() === '') {
+    add('repository', 'repository 须声明：字符串，或带非空 url 的对象');
+  }
+  const authorName = authorNameOf(manifest.author);
+  if (authorName === undefined || authorName.trim() === '') {
+    add('author', 'author 须声明：字符串，或带非空 name 的对象');
   }
   return findings;
 }

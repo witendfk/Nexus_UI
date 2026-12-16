@@ -3,6 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "description": "Nexus UI 内核 —— 框架无关的 A2UI v0.9 流式协议运行时（零运行时依赖）。",
+  "license": "Apache-2.0",
+  "author": "witendfk",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/witendfk/Nexus_UI.git",
+    "directory": "packages/nexus-core"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
