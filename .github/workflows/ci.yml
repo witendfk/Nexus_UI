@@ -5,13 +5,25 @@ on:
     branches: [main, feature]
   pull_request:
 
+# 同一分支或 PR 又有新推送时，取消还在跑的上一轮。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# 本工作流只读仓库：不推送、不发版本，令牌不给写权限。
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
+    # 默认超时 6 小时；步骤挂住时不占着运行器（实测一轮约 1.5 分钟）。
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      # 动作固定到完整提交 SHA，版本写在注释里；升级时两者一起改（GitHub 安全加固指南）。
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -20,6 +32,9 @@ jobs:
       # 必须先构建三包再 typecheck；旧布局靠 orderops 的 pretypecheck 兜底，
       # 重构移除后由此步骤承担（2026-10-16）。
       - run: pnpm build
+      # 与本地用同一组脚本。release:check 会再构建一次四个包再检查产物。
+      - run: pnpm format:check
+      - run: pnpm release:check
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
