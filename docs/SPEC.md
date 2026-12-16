@@ -37,7 +37,7 @@ server→client 消息采用 A2UI `version: 'v0.9'`，每个信封恰好一个 p
 
 轻量 core runtime 未注入 `catalogRegistry` 时只执行 Protocol/Profile，不提供 Catalog 能力准入保证，也不隐式采用 SDK 标准声明；宿主需显式注入自己的 Catalog 来限制 checks/action 能力。
 
-官方用例当前基线（2026-10-17）：9 份用例，36 pass、44 已决策偏差、0 fail，位置为 `packages/nexus-core/tests/conformance-baseline.json`。偏差为 profile-unsupported 13、profile-catches-protocol-loose 23、degraded-value-constraint 5、scope-client-to-server 3。此次 checks 能力准入从 Profile 移至 Catalog 后，ChoicePicker 的 valid checks / length validation 与 CheckBox 的 valid checks 共 3 条由 Profile 不支持转为 pass；DateTimeInput 的 valid checks 用例仍因缺少 enableDate/enableTime 被拒，仅拒绝原因变化。此基线测试 Protocol/Profile，不证明默认标准 Catalog 已启用这些 checks，也不代表完整协议一致性。历史 2026-09-30 基线为 33 pass / 47 偏差；后续改动须重跑并解释分类变化。
+官方用例当前基线（2026-10-17）：9 份用例，36 pass、44 已决策偏差、0 fail，位置为 `packages/nexus-core/tests/conformance-baseline.json`。偏差为 profile-unsupported 13、profile-catches-protocol-loose 23、degraded-value-constraint 5、scope-client-to-server 3。此次 checks 能力准入从 Profile 移至 Catalog 后，ChoicePicker 的 valid checks / length validation 与 CheckBox 的 valid checks 共 3 条由 Profile 不支持转为 pass；DateTimeInput 的 valid checks 用例仍因缺少 enableDate/enableTime 被拒，仅拒绝原因变化。此基线测试 Protocol/Profile，不证明默认标准 Catalog 已启用这些 checks，也不代表完整协议一致性。对官方 `conformance/core` 里适用于 v0.9 的校验与消息处理用例，core 的等价率为 19/78（2026-12-16），差距构成见 [S5 验收报告](tasks/S5-ACCEPTANCE.md) §5。历史 2026-09-30 基线为 33 pass / 47 偏差；后续改动须重跑并解释分类变化。
 
 ### 1.1 core 写路径与状态规模（S4.0，2026-10-28）
 
@@ -425,12 +425,12 @@ Catalog Contract 版本在 S2 升至 2：hash 对 `{ contractVersion, catalog }`
 
 发行须对当前产物做仓外干净安装、types/exports/依赖/兼容检查及真实浏览器关键路径验收。公开类型声明（`.d.ts`）引用的外部类型必须随包的依赖声明到达使用方：`dependencies` 与可选 peer 的类型由该包自带，或以 `@types/<包>` 声明为依赖；必装 peer 的类型由使用方自备。证明这一点的仓外类型检查须关闭 `skipLibCheck`（2026-12-15：开启时漏掉 server 的 koa 类型未随包发布）。当前 workspace 测试和历史数字只证明对应快照；任务状态与执行命令见 CURRENT。
 
-### 8.1 目标发行产物（待实施）
+### 8.1 发行产物
 
-首发每包交付可原生加载的 ESM `.js` 与 `.d.ts`；alpha 不发布 `.js.map`（DESIGN D10，2026-12-15），若改为发布则必须保证源码映射可用。视图包可提供显式公开的样式入口，宿主按需引入；当前 React import 不注入样式，动画由根入口 injectNexusStyle() 显式选择；注入的挂载淡入只动透明度、不动位置，在 `prefers-reduced-motion: reduce` 下关闭，选择器特指度为 0，不覆盖也不关闭宿主的动画（DESIGN D13，2026-12-16）；独立 CSS 尚未交付。不提供 CJS、UMD 或 IIFE；包内不重复捆绑 React/Vue，框架依赖以 peer dependency 声明，内部包按依赖关系消费。
+首发每包交付可原生加载的 ESM `.js` 与 `.d.ts`；alpha 不发布 `.js.map`（DESIGN D10，2026-12-15），若改为发布则必须保证源码映射可用。视图包可提供显式公开的样式入口，宿主按需引入；当前 React import 不注入样式，动画由根入口 injectNexusStyle() 显式选择；注入的挂载淡入只动透明度、不动位置，在 `prefers-reduced-motion: reduce` 下关闭，选择器特指度为 0，不覆盖也不关闭宿主的动画（DESIGN D13，2026-12-16）；独立 CSS 尚未交付。不提供 CJS、UMD 或 IIFE；包内不重复捆绑 React/Vue，框架依赖以 peer dependency 声明，内部包按依赖关系消费。四包 manifest 声明 `license`（Apache-2.0）、`repository`、`author`，每个包随附与仓库根一致的许可全文；`pnpm release:check` 核对这三项，并核对包内许可全文与仓库根一致。
 
 四包 `src` 以显式 `.js` 相对路径书写，`tsconfig.build.json` 用 NodeNext：Node ESM 可解析性在编译时保证，构建后不做任何修补，宿主不运行 SDK 构建脚本（原生加载与类型解析已于 2026-12-15 验证）。仓库内类型解析（含 SDK 包间与全部消费方）统一走 node_modules 的当前 dist 声明：tsconfig 不设源码 paths 别名（2026-10-21 验收移除），typecheck 依赖先构建的产物。
 
-### 8.2 公开入口与高层 API（目标）
+### 8.2 公开入口与高层 API
 
-目标各包提供独立公开根入口，宿主按环境与框架安装选用；暂不提供统一重导出四包的总门面包。高层接入能力在职责内聚合：client 管会话，React 管视图，server 管运行装配，core 保持可独立消费。浏览器入口不重导出 Node server；框架无关入口不引入 React/后续 Vue。精确 API 随实现切片定型，兼容与产物门禁须验证层间组合，不以 tree shaking 替代环境边界。
+各包提供独立公开根入口，宿主按环境与框架安装选用；暂不提供统一重导出四包的总门面包。高层接入能力在职责内聚合：client 管会话，React 管视图，server 管运行装配，core 保持可独立消费。浏览器入口不重导出 Node server；框架无关入口不引入 React/后续 Vue。精确 API 随实现切片定型，兼容与产物门禁须验证层间组合，不以 tree shaking 替代环境边界。

@@ -11,11 +11,11 @@
 | D3   | Koa 适配器调用时同步占用 SSE 响应               | 保留已有修复，限定在 Koa 适配层         |
 | D4   | SDK 中立默认值与显式宿主装配                    | server 侧已实施（含 runs 准入默认拒绝） |
 | D5   | 区分消息状态、运行提交与业务结果                | server/client 已实施；阶段验收见 CURRENT |
-| D6   | 四包目标与可选框架适配                          | 已决策；client 包已创建（S4.1，2026-10-28），可安装声明归 S5 |
+| D6   | 四包目标与可选框架适配                          | 已实施；四包已在仓外经 tarball 安装并验收（S5，2026-12-16），公开发布待定 |
 | D7   | Provider / Surface 分离，runtime 身份稳定       | 已实施并验收，证据见 S4-ACCEPTANCE          |
 | D8   | 声明式输入与 action 能力                        | 已实施（S2.2–S2.6，草稿确认语义 2026-10-20） |
 | D9   | 单一运行调度与有界资源                          | S3 已实施并验收（2026-10-28），证据见 S3-ACCEPTANCE |
-| D10  | ESM 与类型声明为首发产物，消除产物路径修补      | 已决策，构建迁移待实施                  |
+| D10  | ESM 与类型声明为首发产物，消除产物路径修补      | 已实施并验收（S5.1、S5.2，2026-12-15） |
 | D11  | 保留段、媒体 URL 与正则求值的统一安全口径       | 已决策，S1 已实施（core/react）         |
 | D12  | 按职责分包，通过层内高层 API 聚合接入能力       | 已决策，暂不新增总门面包                |
 | D13  | 骨架样式的透明度淡入、减少动效与零特指度          | 已决策并实施（S5.5，2026-12-16）          |
@@ -74,7 +74,7 @@ client 只在明确成功终态且本地校验通过后开放当前 revision 的
 
 **依据与现状**：两个浏览器曾重复实现 SSE 消费，促成 client 抽取；S4.3 已统一使用 client 并删除复制实现。Provider/Surface 已分离；server 的通用运行逻辑已随 S3 从 Koa sender 移出，阶段验收见 CURRENT。
 
-**约束**：client 已随 S4.1 新增（2026-10-28，`packages/nexus-client`，依赖 core，无 React/server 依赖），alpha 安装声明仍归 S5。共享协议与运行元数据类型放在 core 的纯契约模块；不额外拆 guard、Policy、Catalog 或 Agent 包。Koa 入口可留在 server 公开根入口，框架无关入口的加载不执行 listener/环境读取，也不要求模型 SDK。**依赖面（S5.2，2026-12-15）**：core 零运行时依赖——原依赖 zustand 会经其依赖把 `react` 作为必装 peer 带入 Node 宿主的安装树，改为包内最小 store；server 的 `koa` 只用于类型，声明为可选 peer，Koa 适配的运行时依赖只有 `@koa/router`。公开类型声明引用的 `koa` 与 `@koa/router` 类型不随这两个包自带，`@types/koa` 与 `@types/koa__router` 因此是 server 的正式依赖（2026-12-15 仓外严格类型检查发现缺失并修复）：不装 Koa 的宿主安装树里没有 koa 运行时代码，但有它的类型声明。
+**约束**：client 已随 S4.1 新增（2026-10-28，`packages/nexus-client`，依赖 core，无 React/server 依赖），四包的安装声明已在仓外验收（S5.3，2026-12-15）。共享协议与运行元数据类型放在 core 的纯契约模块；不额外拆 guard、Policy、Catalog 或 Agent 包。Koa 入口可留在 server 公开根入口，框架无关入口的加载不执行 listener/环境读取，也不要求模型 SDK。**依赖面（S5.2，2026-12-15）**：core 零运行时依赖——原依赖 zustand 会经其依赖把 `react` 作为必装 peer 带入 Node 宿主的安装树，改为包内最小 store；server 的 `koa` 只用于类型，声明为可选 peer，Koa 适配的运行时依赖只有 `@koa/router`。公开类型声明引用的 `koa` 与 `@koa/router` 类型不随这两个包自带，`@types/koa` 与 `@types/koa__router` 因此是 server 的正式依赖（2026-12-15 仓外严格类型检查发现缺失并修复）：不装 Koa 的宿主安装树里没有 koa 运行时代码，但有它的类型声明。
 
 **代价**：新增一个包的构建、兼容和发行维护；由消除跨示例关键逻辑复制获得收益。不同 transport 通过薄适配接入，不在首发建设通用插件平台。
 
