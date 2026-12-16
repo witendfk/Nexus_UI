@@ -8,7 +8,7 @@
 
 **落地产物定位（2026-12-16 用户确认）：主产物是服务端的一致性与资源治理层。** 即提交基准、防重放、提交事实三态、运行治理（排队、预算、背压、取消）与恢复；`@nexus-ui/client` 的 Session 与 `@nexus-ui/react` 是把这层契约端到端跑通的参考消费端。界面渲染、主题与动效不与官方实现及高德 AGenUI 竞争。主线转为先与官方协议对齐，依据与数字见下文「官方一致性套件体检」。
 
-**当前节点：S5 进行中，S5.0–S5.5 已完成，S5.6–S5.7 共 11 项细项待开工（2026-12-16）。** S4 已于 2026-10-30 完成阶段验收：汇总 headless/React 矩阵并实际执行浏览器关键路径，修复 Surface 动作禁用向输入传播的可访问性问题。S4 验收时根构建/类型/根与包 lint/1190 项测试通过，conformance 36 pass / 44 已决策偏差 / 0 fail；全仓格式检查仍有 5 处既有问题。最终证据与限制见 [S4-ACCEPTANCE](S4-ACCEPTANCE.md)。S4.4 的实现基线为已推送的 `1495238`，交付包含浏览器夹具、可访问性修复与文档收口。
+**当前节点：S5 进行中。S5.0–S5.5 已完成并随 `8f866be` 推送，该提交的远端 CI 为 success（2026-12-16）；S5.6 进行中，S5.7 的 6 项细项待开工。** S4 已于 2026-10-30 完成阶段验收：汇总 headless/React 矩阵并实际执行浏览器关键路径，修复 Surface 动作禁用向输入传播的可访问性问题。S4 验收时根构建/类型/根与包 lint/1190 项测试通过，conformance 36 pass / 44 已决策偏差 / 0 fail；全仓格式检查仍有 5 处既有问题。最终证据与限制见 [S4-ACCEPTANCE](S4-ACCEPTANCE.md)。S4.4 的实现基线为已推送的 `1495238`，交付包含浏览器夹具、可访问性修复与文档收口。
 
 当前 core/client/react/server 四个私有包；四个包在仓库之外经本地 tarball 安装、类型检查、浏览器构建与运行核对已通过（S5.3，2026-12-15），PRD §5.1 的用例、证伪清单与 Koa/非 Koa 路径对测已在仓外项目里通过（S5.4，2026-12-16），浏览器关键路径已在最终产物上复跑（S5.5，2026-12-16），但 workspace 使用与本地 tarball 都不等于已可发行：完整门禁、远端 CI 与发行结论仍归 S5.6–S5.7。按 DESIGN D12 保持职责分包，通过层内高层 API 简化接入，不新增总门面包。
 
@@ -51,7 +51,7 @@ S1/S2/S3 的测试总数与门禁为历史证据，以各阶段报告为准；�
 | S5.3 仓外夹具骨架 | 已完成（2026-12-15） | 仓外临时目录的干净 React + Node 项目，只依赖四个 tarball 与公开根入口；打包步骤与检查器共用（交付与证据见下） | 全新目录 `pnpm fixture:install` exit 0：安装不解析到 workspace 或 registry 上的 Nexus；NodeNext 与 Bundler 两种类型检查、`vite build` exit 0；运行时加载的四个模块全部来自夹具 `node_modules` 的本地 tarball；根 test exit 0（1257 项） | S5.2 |
 | S5.4 PRD §5.1 用例 | 已完成（2026-12-16） | 仓外项目里 39 项夹具用例：五条 PRD 用例、九类证伪清单、失败语义、业务中立、Koa/非 Koa 路径对测与 transport 替换（交付与证据见下）；`parseNexusActionRequest` 从 server 根入口导出 | 全新目录 `pnpm fixture:install` exit 0；每条用例有通过证据，证伪清单每类先有合法对照；16 个场景两条路径事实相同，1 项已知差异（SSE 慢消费保护只在 Koa 发送层）记入发现 | S5.3 |
 | S5.5 浏览器关键路径与支持矩阵 | 已完成（2026-12-16） | SDK 浏览器夹具 9 行在开发服务器与生产构建上复跑、仓外项目与独立宿主 Demo 的真实页面走查、视口核对、支持矩阵（交付与证据见下） | 9 行各 36 项检查在两种入口上逐项一致且控制台为空；`sideEffects: false` 下未用模块被树摇、行为不变；移动视口 390×844 实测生效；矩阵只列执行过的目标，其余标注为限制 | S5.2 |
-| S5.6 完整门禁与 CI | 待开工 | 格式清理、CI 步骤、根测试稳定性、全新克隆、远端 CI（5 项） | 全新克隆上 build、typecheck、lint、test（含 conformance）、format、产物检查全 exit 0；根 test 连续 3 次 exit 0 | S5.4、S5.5；格式清理可先行 |
+| S5.6 完整门禁与 CI | 进行中（2026-12-16） | 格式清理、CI 步骤、根测试稳定性、全新克隆、远端 CI（5 项） | 全新克隆上 build、typecheck、lint、test（含 conformance）、format、产物检查全 exit 0；根 test 连续 3 次 exit 0 | S5.4、S5.5；格式清理可先行 |
 | S5.7 报告、升级说明与发行结论 | 待开工 | 阶段报告、支持子集与限制、升级说明、发行元数据、文档收口、alpha 结论（6 项） | 报告含命令、退出码、测试总数与限制；结论不超出实际证据 | S5.6 |
 
 ### S5.2 交付摘要（2026-12-15）
@@ -170,13 +170,13 @@ S5.0 报出的 190 项已全部关闭，`pnpm release:check` 由 exit 1 变为 e
 
 **S5.6 完整门禁与 CI（5 项）**
 
-| 子项 | 做什么 | 完成判据 |
-| --- | --- | --- |
-| S5.6.1 格式清理 | 3 个已跟踪文件过 prettier：`examples/playground-server/tests/policy.test.ts`、`packages/nexus-server/test/agent/access.test.ts`、`packages/nexus-server/test/api/sse-backpressure.test.ts` | 工作区 `format:check` 除未提交的 WIP 文件外 exit 0 |
-| S5.6.2 CI 步骤 | `.github/workflows/ci.yml` 在 build 之后增加 `format:check` 与 `release:check` | 本地按 CI 顺序执行全 exit 0 |
-| S5.6.3 根测试稳定性 | 根 `pnpm test` 连续运行 3 次 | 3 次均 exit 0；出现并发偶发失败则定位并修复 |
-| S5.6.4 全新克隆 | 对含 S5 改动的提交克隆到仓外：`pnpm install --frozen-lockfile` → build → typecheck → lint → test → format → 产物检查 | 全部 exit 0；记录测试总数与 conformance 数字 |
-| S5.6.5 远端 CI | 推送后读取该提交的 check-runs | 结论为 success；未通过则修复后再推 |
+| 子项 | 做什么 | 完成判据 | 状态与证据（2026-12-16） |
+| --- | --- | --- | --- |
+| S5.6.1 格式清理 | 3 个已跟踪文件过 prettier：`examples/playground-server/tests/policy.test.ts`、`packages/nexus-server/test/agent/access.test.ts`、`packages/nexus-server/test/api/sse-backpressure.test.ts` | 工作区 `format:check` 除未提交的 WIP 文件外 exit 0 | 已完成。三个文件去掉空白、逗号、括号、分号后与改动前逐字相同；工作区 `format:check` 只剩未提交的 `docs/architecture-visual.html` 与 `scripts/quality-report.mjs` |
+| S5.6.2 CI 步骤 | `.github/workflows/ci.yml` 在 build 之后增加 `format:check` 与 `release:check`；按 GitHub 安全加固指南收紧：令牌只给 `contents: read`，三个动作固定到完整提交 SHA（checkout v4.4.0、pnpm/action-setup v4.3.0、setup-node v4.4.0）；另加 `timeout-minutes: 15` 与取消同分支上一轮的 `concurrency` | 本地按 CI 顺序执行全 exit 0 | 本地已过：干净克隆叠加 S5.6.1 的文件后，按 install → build → format:check → release:check → typecheck → lint → test 执行，全 exit 0。远端结果待推送后读取（S5.6.5） |
+| S5.6.3 根测试稳定性 | 根 `pnpm test` 连续运行 3 次 | 3 次均 exit 0；出现并发偶发失败则定位并修复 | 已完成。`8f866be` 的全新克隆里根 test 连续 3 次 exit 0，每次 1272 项 |
+| S5.6.4 全新克隆 | 对含 S5 改动的提交克隆到仓外：`pnpm install --frozen-lockfile` → build → typecheck → lint → test → format → 产物检查 | 全部 exit 0；记录测试总数与 conformance 数字 | 进行中。`8f866be` 的全新克隆：install、build、typecheck、lint、release:check exit 0；format exit 1，差的正是 S5.6.1 的 3 个文件。测试 1272 项，conformance 用例 14 项通过。待含 S5.6 改动的提交推送后在新提交上复跑 |
+| S5.6.5 远端 CI | 推送后读取该提交的 check-runs | 结论为 success；未通过则修复后再推 | 进行中。`8f866be` 的 check-runs：`verify` 为 success（13 步，约 1.4 分钟，旧工作流）。新工作流的结果待推送后读取 |
 
 **S5.7 报告、升级说明与发行结论（6 项）**
 
