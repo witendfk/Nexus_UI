@@ -1,6 +1,10 @@
-import type { A2UIDiagnostic, Component } from '../protocol/types';
-import { getByPath } from '../dataModel/index';
-import { MAX_REGEX_PATTERN_LENGTH, compileSafeRegExp, hasNestedQuantifierRisk } from '../checks';
+import type { A2UIDiagnostic, Component } from '../protocol/types.js';
+import { getByPath } from '../dataModel/index.js';
+import {
+  MAX_REGEX_PATTERN_LENGTH,
+  compileSafeRegExp,
+  hasNestedQuantifierRisk,
+} from '../checks/index.js';
 
 export type SchemaValueType =
   | 'string'

@@ -6,7 +6,7 @@
  */
 import { createElement } from 'react';
 import { toDisplayString } from '@nexus-ui/core';
-import type { RenderFn } from '../types';
+import type { RenderFn } from '../types/index.js';
 
 export const ICON_GLYPHS: Record<string, string> = {
   accountCircle: '👤',

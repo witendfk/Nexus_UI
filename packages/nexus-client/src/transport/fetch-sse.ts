@@ -1,5 +1,5 @@
-import type { SessionTransport, SseFrame, TransportRequest, TransportResponse } from './index';
-import { NEXUS_RUN_ID_HEADER } from './index';
+import type { SessionTransport, SseFrame, TransportRequest, TransportResponse } from './index.js';
+import { NEXUS_RUN_ID_HEADER } from './index.js';
 
 // CRLF 是一个换行；禁止回溯将它拆成两个换行（也支持混合换行）。
 const FRAME_BOUNDARY = /(?:\r\n|\r(?!\n)|(?<!\r)\n){2}/;

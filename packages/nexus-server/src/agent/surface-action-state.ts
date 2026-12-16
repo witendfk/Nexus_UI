@@ -1,6 +1,6 @@
-import { DEFAULT_STORAGE_BUDGETS, jsonBytes } from '../runtime/budgets';
+import { DEFAULT_STORAGE_BUDGETS, jsonBytes } from '../runtime/budgets.js';
 import { applyDataModelUpdate, DataModelResourceLimitError, setStrictPath } from '@nexus-ui/core';
-import { assertPositiveSafeInteger } from './limits';
+import { assertPositiveSafeInteger } from './limits.js';
 import type {
   CatalogDefinition,
   Component,

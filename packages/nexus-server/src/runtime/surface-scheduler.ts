@@ -1,5 +1,5 @@
-import { assertPositiveSafeInteger } from '../agent/limits';
-import { DEFAULT_STORAGE_BUDGETS } from './budgets';
+import { assertPositiveSafeInteger } from '../agent/limits.js';
+import { DEFAULT_STORAGE_BUDGETS } from './budgets.js';
 /**
  * Per-runtime, per-surface FIFO scheduler (S3.2, SPEC §6.1).
  *

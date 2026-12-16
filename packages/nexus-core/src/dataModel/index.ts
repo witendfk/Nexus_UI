@@ -8,7 +8,7 @@
  *
  * FunctionCall 求值由渲染层/catalog 的函数注册表注入，本模块保持框架无关。
  */
-import type { DataPath, DynamicValue, UpdateDataModelPayload } from '../protocol/types';
+import type { DataPath, DynamicValue, UpdateDataModelPayload } from '../protocol/types.js';
 
 /* ───────────────────────── JSON Pointer ───────────────────────── */
 

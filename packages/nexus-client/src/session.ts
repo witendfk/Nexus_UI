@@ -6,8 +6,8 @@ import {
   parseSurfaceCommit,
   type RuntimeOptions,
 } from '@nexus-ui/core';
-import type { SessionTransport, TransportResponse } from './transport';
-import { fetchSseTransport } from './transport/fetch-sse';
+import type { SessionTransport, TransportResponse } from './transport/index.js';
+import { fetchSseTransport } from './transport/fetch-sse.js';
 
 /**
  * 会话控制器（S4.1，SPEC §7）：稳定 runtime + per-surface 预览/已提交/失同步

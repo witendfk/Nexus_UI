@@ -33,8 +33,8 @@ import {
   validateInputValueDiagnostics,
 } from '@nexus-ui/core';
 import type { DynamicValue, ServerActionEvent } from '@nexus-ui/core';
-import type { SurfaceActionSnapshot, SurfaceInputWrite } from './surface-action-state';
-import { findSurfaceAction } from './surface-action-state';
+import type { SurfaceActionSnapshot, SurfaceInputWrite } from './surface-action-state.js';
+import { findSurfaceAction } from './surface-action-state.js';
 
 /** 运行期拒绝类别（SPEC §4.4）；S2.5 的 HTTP 语义据此映射状态码。 */
 export type ActionAdmissionCode =

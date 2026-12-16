@@ -1,4 +1,4 @@
-import { DataModelResourceLimitError, isUnsafeSegment } from './index';
+import { DataModelResourceLimitError, isUnsafeSegment } from './index.js';
 
 /** Absolute RFC 6901 input path. Document-root aliases are excluded for input bindings. */
 export function normalizeJsonPointer(path: string): string {

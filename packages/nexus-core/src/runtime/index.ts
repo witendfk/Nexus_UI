@@ -1,4 +1,4 @@
-import { setStrictPath } from '../dataModel/strict-path';
+import { setStrictPath } from '../dataModel/strict-path.js';
 /**
  * @nexus-ui/core/runtime —— 协议运行时。
  *
@@ -11,13 +11,13 @@ import { setStrictPath } from '../dataModel/strict-path';
  * → rerender（buildTree）→ onRender。组件 action 经 triggerAction → buildActionEvent
  * （core 解析 context）→ onAction。畸形 JSON → addError + onError，不中断后续流。
  */
-import { JSONLBuffer, MAX_JSONL_LINE_LENGTH } from '../buffer';
-import type { CoreStore } from '../state';
-import { createCoreStore } from '../state';
-import { buildTree } from '../render';
-import { validateRenderLimits } from '../render/limits';
-import { buildActionEvent } from '../action';
-import { validateNexusProfileMessage, validateProtocolMessage } from '../protocol/validator';
+import { JSONLBuffer, MAX_JSONL_LINE_LENGTH } from '../buffer/index.js';
+import type { CoreStore } from '../state/index.js';
+import { createCoreStore } from '../state/index.js';
+import { buildTree } from '../render/index.js';
+import { validateRenderLimits } from '../render/limits.js';
+import { buildActionEvent } from '../action/index.js';
+import { validateNexusProfileMessage, validateProtocolMessage } from '../protocol/validator.js';
 import type {
   A2UIDiagnostic,
   A2UIError,
@@ -26,18 +26,18 @@ import type {
   Component,
   ParseResult,
   VNode,
-} from '../protocol/types';
+} from '../protocol/types.js';
 import {
   applyDataModelUpdate,
   DataModelResourceLimitError,
   isUnsafeDataPath,
-} from '../dataModel/index';
-import type { CatalogRegistry, ComponentSchemaDiagnostic } from '../catalog/index';
-import { isDataBinding, validateInputValueDiagnostics } from '../catalog/index';
-import { getFirstFailedCheck } from '../checks';
-import type { NexusActionInput } from '../session/index';
+} from '../dataModel/index.js';
+import type { CatalogRegistry, ComponentSchemaDiagnostic } from '../catalog/index.js';
+import { isDataBinding, validateInputValueDiagnostics } from '../catalog/index.js';
+import { getFirstFailedCheck } from '../checks/index.js';
+import type { NexusActionInput } from '../session/index.js';
 
-export { isA2UIMessage } from '../protocol/validator';
+export { isA2UIMessage } from '../protocol/validator.js';
 
 interface InputDraft {
   readonly input: NexusActionInput;

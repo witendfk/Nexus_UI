@@ -1,13 +1,13 @@
 import { CatalogRegistry, type NexusSurfaceCommit } from '@nexus-ui/core';
-import { createCatalogContractHash } from '../agent/catalog-contract';
-import { assertRunCommit } from '../agent/run-manager';
-import type { RunDiagnosticReporter } from '../agent/run-diagnostic';
+import { createCatalogContractHash } from '../agent/catalog-contract.js';
+import { assertRunCommit } from '../agent/run-manager.js';
+import type { RunDiagnosticReporter } from '../agent/run-diagnostic.js';
 import type {
   SurfaceActionContract,
   SurfaceActionSnapshot,
   SurfaceCommitResult,
-} from '../agent/surface-action-state';
-import { RunTaskError, UnknownCommitError } from './run-handle';
+} from '../agent/surface-action-state.js';
+import { RunTaskError, UnknownCommitError } from './run-handle.js';
 
 /** Store confirmation is a runtime boundary, including for typed host implementations. */
 export async function commitSurface(

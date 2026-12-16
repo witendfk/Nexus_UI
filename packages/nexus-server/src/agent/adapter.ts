@@ -6,48 +6,48 @@ import type {
   NexusSurfaceCommit,
 } from '@nexus-ui/core';
 import { CatalogRegistry as FixedCatalogRegistry } from '@nexus-ui/core';
-import type { AgentSequenceOptions } from './agent-guard';
-import type { AgentPolicy } from './policy';
-import { reportRunDiagnostic, type NexusRunDiagnostic } from './run-diagnostic';
-export type { NexusRunDiagnostic } from './run-diagnostic';
-import type { AgentTurn } from './agent-turn';
-import { InMemorySurfaceHistoryStore, findSurfaceCatalog } from './history';
-import type { SurfaceHistoryStore } from './history';
-import { isOfficialBasicCatalog } from './catalog-identity';
-import { InMemoryAgentRunManager, type AgentRunManager } from './run-manager';
-import { createCatalogContractReference } from './catalog-contract';
-import type { CatalogContractReference } from './catalog-contract';
+import type { AgentSequenceOptions } from './agent-guard.js';
+import type { AgentPolicy } from './policy/index.js';
+import { reportRunDiagnostic, type NexusRunDiagnostic } from './run-diagnostic.js';
+export type { NexusRunDiagnostic } from './run-diagnostic.js';
+import type { AgentTurn } from './agent-turn.js';
+import { InMemorySurfaceHistoryStore, findSurfaceCatalog } from './history.js';
+import type { SurfaceHistoryStore } from './history.js';
+import { isOfficialBasicCatalog } from './catalog-identity.js';
+import { InMemoryAgentRunManager, type AgentRunManager } from './run-manager.js';
+import { createCatalogContractReference } from './catalog-contract.js';
+import type { CatalogContractReference } from './catalog-contract.js';
 import {
   InMemorySurfaceActionLedger,
   InMemorySurfaceActionStateStore,
   findSurfaceAction,
-} from './surface-action-state';
+} from './surface-action-state.js';
 import type {
   ResolvedSurfaceAction,
   SurfaceActionLedger,
   SurfaceActionStateStore,
   SurfaceLedgerBegin,
-} from './surface-action-state';
+} from './surface-action-state.js';
 import {
   admitAction,
   createEditablePathWhitelist,
   rejectUndeclaredClientContext,
   validateActionParams,
   type ActionAdmissionCode,
-} from './action-admission';
-import { validateAgentCandidateSequence } from '../runtime/stream-inspect';
+} from './action-admission.js';
+import { validateAgentCandidateSequence } from '../runtime/stream-inspect.js';
 import {
   enqueueScheduledRun,
   type EnqueueOutcome,
   type PreparedRun,
   type ScheduledRunPrepareContext,
-} from '../runtime/agent-runtime';
-import type { SurfaceScheduler } from '../runtime/surface-scheduler';
-import { schedulerForOwner } from '../runtime/scheduler-owner';
-import { validateBudgets, type AgentRuntimeBudgets } from '../runtime/budgets';
-import { RunTaskError, type RuntimeRunHandle } from '../runtime/run-handle';
-import { lazyMessageSource } from '../runtime/message-source';
-import { commitSurface } from '../runtime/commit-result';
+} from '../runtime/agent-runtime.js';
+import type { SurfaceScheduler } from '../runtime/surface-scheduler.js';
+import { schedulerForOwner } from '../runtime/scheduler-owner.js';
+import { validateBudgets, type AgentRuntimeBudgets } from '../runtime/budgets.js';
+import { RunTaskError, type RuntimeRunHandle } from '../runtime/run-handle.js';
+import { lazyMessageSource } from '../runtime/message-source.js';
+import { commitSurface } from '../runtime/commit-result.js';
 export interface AgentAction {
   name: string;
   surfaceId: string;

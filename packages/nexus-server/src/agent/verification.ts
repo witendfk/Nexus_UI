@@ -18,18 +18,18 @@ import {
   parseSurfaceCommit,
   resolveContext,
 } from '@nexus-ui/core';
-import type { AgentPolicy } from './policy';
-import { AgentAdapter } from './adapter';
-import { InMemorySurfaceHistoryStore } from './history';
+import type { AgentPolicy } from './policy/index.js';
+import { AgentAdapter } from './adapter.js';
+import { InMemorySurfaceHistoryStore } from './history.js';
 import {
   createExternalAgentActionHandler,
   createExternalAgentGenerationSource,
   type ExternalAgentRpcConfig,
-} from './external-agent';
-import { sendAgentRun } from '../api/send-messages';
-import type { RuntimeRunHandle } from '../runtime/run-handle';
-import type { AgentRun } from './adapter';
-import { AGENT_ONBOARDING_CHECKS, type AgentOnboardingCheckId } from '../api/agent-onboarding';
+} from './external-agent.js';
+import { sendAgentRun } from '../api/send-messages.js';
+import type { RuntimeRunHandle } from '../runtime/run-handle.js';
+import type { AgentRun } from './adapter.js';
+import { AGENT_ONBOARDING_CHECKS, type AgentOnboardingCheckId } from '../api/agent-onboarding.js';
 
 export interface ExternalAgentVerificationOptions extends ExternalAgentRpcConfig {
   /** The catalog this external Agent is expected to implement. */

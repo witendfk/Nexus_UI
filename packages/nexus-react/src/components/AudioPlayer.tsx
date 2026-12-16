@@ -1,7 +1,7 @@
 /** AudioPlayer：协议 url 已解析后映射为原生音频控件。 */
 import { createElement } from 'react';
 import { isSafeMediaUrl } from '@nexus-ui/core';
-import type { RenderFn } from '../types';
+import type { RenderFn } from '../types/index.js';
 
 /** 解析后的 URL 未通过 http(s) 判定时不输出 src，渲染带说明性 aria 标注的占位。 */
 const BLOCKED_LABEL = '媒体 URL 不安全，已阻止加载';

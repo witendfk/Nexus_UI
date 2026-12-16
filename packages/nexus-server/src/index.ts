@@ -1,6 +1,6 @@
-export { SERVER_API_VERSION, VERSION } from './version';
+export { SERVER_API_VERSION, VERSION } from './version.js';
 
-export { AgentAdapter } from './agent/adapter';
+export { AgentAdapter } from './agent/adapter.js';
 export type {
   AgentAccessActionHook,
   AgentAccessDecision,
@@ -24,24 +24,24 @@ export type {
   AgentPlan,
   AgentRun,
   AgentPrepareOptions,
-} from './agent/adapter';
+} from './agent/adapter.js';
 export {
   createExternalAgentActionHandler,
   createExternalAgentGenerationSource,
-} from './agent/external-agent';
-export type { ExternalAgentRpcConfig } from './agent/external-agent';
+} from './agent/external-agent.js';
+export type { ExternalAgentRpcConfig } from './agent/external-agent.js';
 export {
   CATALOG_CONTRACT_VERSION,
   createCatalogContractHash,
   createCatalogContractReference,
-} from './agent/catalog-contract';
-export type { CatalogContractReference } from './agent/catalog-contract';
-export { InMemorySurfaceHistoryStore } from './agent/history';
-export type { InMemorySurfaceHistoryStoreOptions, SurfaceHistoryStore } from './agent/history';
-export { FileSurfaceHistoryStore } from './agent/file-history';
-export type { FileSurfaceHistoryStoreOptions } from './agent/file-history';
-export { InMemoryAgentRunManager } from './agent/run-manager';
-export type { AgentRunManager, AgentRunRecord, AgentRunState } from './agent/run-manager';
+} from './agent/catalog-contract.js';
+export type { CatalogContractReference } from './agent/catalog-contract.js';
+export { InMemorySurfaceHistoryStore } from './agent/history.js';
+export type { InMemorySurfaceHistoryStoreOptions, SurfaceHistoryStore } from './agent/history.js';
+export { FileSurfaceHistoryStore } from './agent/file-history.js';
+export type { FileSurfaceHistoryStoreOptions } from './agent/file-history.js';
+export { InMemoryAgentRunManager } from './agent/run-manager.js';
+export type { AgentRunManager, AgentRunRecord, AgentRunState } from './agent/run-manager.js';
 export type {
   ResolvedSurfaceAction,
   SurfaceActionLedger,
@@ -51,9 +51,9 @@ export type {
   SurfaceCommitOutcome,
   SurfaceCommitResult,
   SurfaceLedgerBegin,
-} from './agent/surface-action-state';
-export type { NexusRunDiagnostic } from './agent/run-diagnostic';
-export type { AgentTurn } from './agent/agent-turn';
+} from './agent/surface-action-state.js';
+export type { NexusRunDiagnostic } from './agent/run-diagnostic.js';
+export type { AgentTurn } from './agent/agent-turn.js';
 export {
   createAgentStreamState,
   validateAgentSequence,
@@ -61,54 +61,58 @@ export {
   validateAgentStreamFinalDetailed,
   validateAgentStreamMessage,
   validateAgentStreamMessageDetailed,
-} from './agent/agent-guard';
+} from './agent/agent-guard.js';
 export type {
   AgentSequenceOptions,
   AgentStreamState,
   AgentStreamValidationIssue,
-} from './agent/agent-guard';
-export { verifyExternalAgentIntegration } from './agent/verification';
+} from './agent/agent-guard.js';
+export { verifyExternalAgentIntegration } from './agent/verification.js';
 export type {
   ExternalAgentVerificationOptions,
   ExternalAgentVerificationCheck,
   ExternalAgentVerificationReport,
-} from './agent/verification';
-export { verifyExternalAgentOnboarding } from './agent/onboarding-verification';
+} from './agent/verification.js';
+export { verifyExternalAgentOnboarding } from './agent/onboarding-verification.js';
 export type {
   ExternalAgentOnboardingVerificationOptions,
   ExternalAgentOnboardingVerificationReport,
-} from './agent/onboarding-verification';
+} from './agent/onboarding-verification.js';
 export type {
   AgentPolicy,
   AgentPolicyContext,
   MediaComponent,
   RequiredMediaPolicy,
   ResolvedAgentPolicy,
-} from './agent/policy';
-export { createAgentRuntime } from './runtime/runtime-facade';
-export type { AgentRuntime } from './runtime/runtime-facade';
-export { DEFAULT_MAX_QUEUED_PER_SURFACE, SurfaceScheduler } from './runtime/surface-scheduler';
-export type { AgentSchedulerOptions } from './runtime/agent-runtime';
-export type { AgentRuntimeOptions, EnqueueOutcome } from './runtime/agent-runtime';
+} from './agent/policy/index.js';
+export { createAgentRuntime } from './runtime/runtime-facade.js';
+export type { AgentRuntime } from './runtime/runtime-facade.js';
+export { DEFAULT_MAX_QUEUED_PER_SURFACE, SurfaceScheduler } from './runtime/surface-scheduler.js';
+export type { AgentSchedulerOptions } from './runtime/agent-runtime.js';
+export type { AgentRuntimeOptions, EnqueueOutcome } from './runtime/agent-runtime.js';
 export {
   DEFAULT_SLOW_CONSUMER_TIMEOUT_MS,
   DEFAULT_SSE_HIGH_WATER_MARK,
   DEFAULT_RUN_STREAM_BUDGETS,
   DEFAULT_STORAGE_BUDGETS,
   DEFAULT_SOURCE_CLEANUP_TIMEOUT_MS,
-} from './runtime/budgets';
-export type { AgentRuntimeBudgets, RunStreamBudgets, SseAdapterBudgets } from './runtime/budgets';
+} from './runtime/budgets.js';
+export type {
+  AgentRuntimeBudgets,
+  RunStreamBudgets,
+  SseAdapterBudgets,
+} from './runtime/budgets.js';
 export type {
   CommitState,
   RunOutcome,
   RuntimeErrorCode,
   RuntimeRunEvent,
   RuntimeRunListener,
-} from './runtime/run-handle';
-export { RuntimeRunHandle } from './runtime/run-handle';
-export { createAgentRouter } from './api/routes';
-export type { NexusActionRequest } from './api/nexus-request';
-export type { SurfaceStateBaseline } from './api/surface-state';
+} from './runtime/run-handle.js';
+export { RuntimeRunHandle } from './runtime/run-handle.js';
+export { createAgentRouter } from './api/routes.js';
+export type { NexusActionRequest } from './api/nexus-request.js';
+export type { SurfaceStateBaseline } from './api/surface-state.js';
 export type {
   AgentRunListPayload,
   AgentOnboardingContractPayload,
@@ -116,16 +120,19 @@ export type {
   CatalogContractPayload,
   PublishedCatalogsPayload,
   PublishedCatalogSummary,
-} from './api/routes';
-export { fetchPublishedCatalogs } from './api/catalog-discovery-client';
-export type { PublishedCatalogsClientOptions } from './api/catalog-discovery-client';
+} from './api/routes.js';
+export { fetchPublishedCatalogs } from './api/catalog-discovery-client.js';
+export type { PublishedCatalogsClientOptions } from './api/catalog-discovery-client.js';
 export {
   AGENT_ONBOARDING_BOUNDARY_CODES,
   AGENT_ONBOARDING_CHECKS,
   AGENT_ONBOARDING_CONTRACT_VERSION,
   createAgentOnboardingContract,
-} from './api/agent-onboarding';
-export type { AgentOnboardingBoundaryCode, AgentOnboardingCheckId } from './api/agent-onboarding';
-export { sendAgentRun } from './api/send-messages';
-export type { SendMessagesResult, SendAgentRunOptions } from './api/send-messages';
-export { NEXUS_RUN_ID_HEADER } from './transport/sse';
+} from './api/agent-onboarding.js';
+export type {
+  AgentOnboardingBoundaryCode,
+  AgentOnboardingCheckId,
+} from './api/agent-onboarding.js';
+export { sendAgentRun } from './api/send-messages.js';
+export type { SendMessagesResult, SendAgentRunOptions } from './api/send-messages.js';
+export { NEXUS_RUN_ID_HEADER } from './transport/sse.js';

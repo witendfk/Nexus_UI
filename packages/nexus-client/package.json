@@ -18,7 +18,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && node ../../scripts/fix-esm-imports.mjs dist",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "test": "tsx --test test/**/*.test.ts",
     "lint": "eslint src test --ext .ts"
   },

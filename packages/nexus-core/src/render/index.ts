@@ -13,10 +13,10 @@
  *     计入），maxDepth 限制链式深度——React 消费路径按引用展开的成本由此有界。
  *   - 任一预算耗尽后其余引用以占位呈现，onLimit 恰好上报一次。
  */
-import { isUnsafeSegment, resolveDynamic } from '../dataModel';
-import { getFirstFailedCheck } from '../checks';
-import type { Component, VNode } from '../protocol/types';
-import { validateRenderLimits } from './limits';
+import { isUnsafeSegment, resolveDynamic } from '../dataModel/index.js';
+import { getFirstFailedCheck } from '../checks/index.js';
+import type { Component, VNode } from '../protocol/types.js';
+import { validateRenderLimits } from './limits.js';
 
 const PLACEHOLDER_TYPE = '__placeholder__';
 const SKIP_KEYS = new Set(['id', 'component', 'children', 'child', 'checks']);

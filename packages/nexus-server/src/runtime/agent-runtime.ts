@@ -1,20 +1,20 @@
 import type { NexusSurfaceCommit } from '@nexus-ui/core';
 import { NEXUS_SESSION_VERSION } from '@nexus-ui/core';
-import type { RunDiagnosticReporter } from '../agent/run-diagnostic';
-import { CATALOG_CONTRACT_VERSION, createCatalogContractHash } from '../agent/catalog-contract';
-import type { AgentRunManager } from '../agent/run-manager';
-import type { AgentAdapterOptions, AgentAccessRejectionCode, AgentRun } from '../agent/adapter';
+import type { RunDiagnosticReporter } from '../agent/run-diagnostic.js';
+import { CATALOG_CONTRACT_VERSION, createCatalogContractHash } from '../agent/catalog-contract.js';
+import type { AgentRunManager } from '../agent/run-manager.js';
+import type { AgentAdapterOptions, AgentAccessRejectionCode, AgentRun } from '../agent/adapter.js';
 import {
   RunRecordHandle,
   manageAgentRun,
   type ManagedAgentRun,
   type RunIdentity,
-} from '../agent/run-lifecycle';
-import type { NexusRunDiagnostic } from '../agent/run-diagnostic';
-import { reportRunDiagnostic } from '../agent/run-diagnostic';
-import { schedulerForOwner } from './scheduler-owner';
-import { RunTaskError, RuntimeRunHandle, type RunLifecycle } from './run-handle';
-import type { SurfaceScheduler } from './surface-scheduler';
+} from '../agent/run-lifecycle.js';
+import type { NexusRunDiagnostic } from '../agent/run-diagnostic.js';
+import { reportRunDiagnostic } from '../agent/run-diagnostic.js';
+import { schedulerForOwner } from './scheduler-owner.js';
+import { RunTaskError, RuntimeRunHandle, type RunLifecycle } from './run-handle.js';
+import type { SurfaceScheduler } from './surface-scheduler.js';
 import {
   resolveRunStreamBudgets,
   validateBudgets,
@@ -22,9 +22,9 @@ import {
   DEFAULT_SOURCE_CLEANUP_TIMEOUT_MS,
   type AgentRuntimeBudgets,
   type RunStreamBudgets,
-} from './budgets';
-import { createAgentStreamState, type AgentSequenceOptions } from '../agent/agent-guard';
-import { AgentCandidateError, finalizeCandidates, inspectCandidate } from './stream-inspect';
+} from './budgets.js';
+import { createAgentStreamState, type AgentSequenceOptions } from '../agent/agent-guard.js';
+import { AgentCandidateError, finalizeCandidates, inspectCandidate } from './stream-inspect.js';
 
 /**
  * Transport-neutral SDK run entry (S3.2, SPEC §6.1). Every run of a runtime —

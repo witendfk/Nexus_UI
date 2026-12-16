@@ -1,7 +1,7 @@
 import { createElement, useMemo, type ReactNode } from 'react';
 import { buildTree, type SurfaceViewSnapshot } from '@nexus-ui/core';
-import { ReactRenderer } from '../renderer';
-import type { RenderContext, RenderMap } from '../types';
+import { ReactRenderer } from '../renderer/index.js';
+import type { RenderContext, RenderMap } from '../types/index.js';
 
 const readOnlyContext: RenderContext = Object.freeze({
   actionsEnabled: false,

@@ -7,7 +7,7 @@
  * Task Profile 的既有契约（含 `dynamic` 绑定策略）；无 props 约束的结构
  * 组件使用开放 schema，保持与既有 Profile 一致的宽容度。
  */
-import type { CatalogChecksPolicy, CatalogComponentDeclaration } from './schema';
+import type { CatalogChecksPolicy, CatalogComponentDeclaration } from './schema.js';
 
 const basicChecks: CatalogChecksPolicy = {
   enabled: true,

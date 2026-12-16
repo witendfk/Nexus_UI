@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import type { AgentTurn } from './agent-turn';
-import type { SurfaceHistoryStore } from './history';
-import { assertPositiveSafeInteger } from './limits';
+import type { AgentTurn } from './agent-turn.js';
+import type { SurfaceHistoryStore } from './history.js';
+import { assertPositiveSafeInteger } from './limits.js';
 
 interface SurfaceRecord {
   surfaceId: string;

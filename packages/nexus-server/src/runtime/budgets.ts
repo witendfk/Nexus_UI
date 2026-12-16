@@ -1,4 +1,4 @@
-import { assertPositiveSafeInteger } from '../agent/limits';
+import { assertPositiveSafeInteger } from '../agent/limits.js';
 
 /**
  * 运行时资源预算（S3.6，SPEC §6.6；默认值与 `fixtures/session-v1/budgets.json`

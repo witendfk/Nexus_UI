@@ -1,6 +1,6 @@
-import type { PublishedCatalogsPayload } from './routes';
-import { CATALOG_CONTRACT_VERSION, isCatalogContractHash } from '../agent/catalog-contract';
-import { SERVER_API_VERSION } from '../version';
+import type { PublishedCatalogsPayload } from './routes.js';
+import { CATALOG_CONTRACT_VERSION, isCatalogContractHash } from '../agent/catalog-contract.js';
+import { SERVER_API_VERSION } from '../version.js';
 
 export interface PublishedCatalogsClientOptions {
   /** Absolute discovery URL served by a Nexus host. */

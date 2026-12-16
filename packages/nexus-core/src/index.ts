@@ -19,7 +19,7 @@ export {
   validateA2UIMessage,
   validateNexusProfileMessage,
   validateProtocolMessage,
-} from './protocol';
+} from './protocol/index.js';
 export type {
   A2UIVersion,
   ComponentId,
@@ -53,10 +53,10 @@ export type {
   A2UIDiagnostic,
   A2UIErrorCode,
   ActionEvent,
-} from './protocol';
-export { JSONLBuffer } from './buffer/index';
-export { createCoreStore } from './state/index';
-export type { CoreState, CoreStore, A2UIErrorRecord } from './state';
+} from './protocol/index.js';
+export { JSONLBuffer } from './buffer/index.js';
+export { createCoreStore } from './state/index.js';
+export type { CoreState, CoreStore, A2UIErrorRecord } from './state/index.js';
 export {
   getByPath,
   setValueAtPath,
@@ -66,16 +66,20 @@ export {
   resolveContext,
   toDisplayString,
   isUnsafeDataPath,
-} from './dataModel/index';
-export { buildTree } from './render/index';
-export { buildActionEvent } from './action/index';
-export { A2UIRuntime } from './runtime/index';
-export type { SurfaceViewSnapshot } from './runtime/index';
-export type { InputDraftSnapshot, InputDraftSnapshotEntry, RuntimeOptions } from './runtime/index';
-export { compileSafeRegExp } from './checks/index';
-export type { SafeRegExp } from './checks/index';
-export { CatalogRegistry } from './catalog/index';
-export { standardCatalogComponentDeclarations } from './catalog/standard';
+} from './dataModel/index.js';
+export { buildTree } from './render/index.js';
+export { buildActionEvent } from './action/index.js';
+export { A2UIRuntime } from './runtime/index.js';
+export type { SurfaceViewSnapshot } from './runtime/index.js';
+export type {
+  InputDraftSnapshot,
+  InputDraftSnapshotEntry,
+  RuntimeOptions,
+} from './runtime/index.js';
+export { compileSafeRegExp } from './checks/index.js';
+export type { SafeRegExp } from './checks/index.js';
+export { CatalogRegistry } from './catalog/index.js';
+export { standardCatalogComponentDeclarations } from './catalog/standard.js';
 export type {
   CatalogActionDeclaration,
   CatalogChecksPolicy,
@@ -83,9 +87,9 @@ export type {
   CatalogComponentDeclaration,
   CatalogFieldOrigin,
   CatalogFieldPolicy,
-} from './catalog/schema';
-export type { CatalogDefinition } from './catalog/index';
-export { createCatalogPromptContract } from './catalog/prompt';
+} from './catalog/schema.js';
+export type { CatalogDefinition } from './catalog/index.js';
+export { createCatalogPromptContract } from './catalog/prompt.js';
 export {
   isDataBinding,
   validateComponentPolicyDiagnostics,
@@ -94,26 +98,26 @@ export {
   validateComponentSchema,
   validateInputValueDiagnostics,
   validateInputValueSchema,
-} from './catalog/schema';
+} from './catalog/schema.js';
 export type {
   ComponentPropsSchema,
   ComponentSchemaDiagnostic,
   ComponentSchemaNode,
   DynamicBindingPolicy,
   SchemaValueType,
-} from './catalog/schema';
-export { NEXUS_RUN_ID_HEADER, NEXUS_SESSION_VERSION } from './session/index';
-export type { NexusActionInput, NexusActionMetadata, NexusSurfaceCommit } from './session/index';
+} from './catalog/schema.js';
+export { NEXUS_RUN_ID_HEADER, NEXUS_SESSION_VERSION } from './session/index.js';
+export type { NexusActionInput, NexusActionMetadata, NexusSurfaceCommit } from './session/index.js';
 
-export { normalizeJsonPointer, getStrictPath, setStrictPath } from './dataModel/strict-path';
-export { DataModelResourceLimitError } from './dataModel/index';
-export { parseSurfaceCommit } from './session';
+export { normalizeJsonPointer, getStrictPath, setStrictPath } from './dataModel/strict-path.js';
+export { DataModelResourceLimitError } from './dataModel/index.js';
+export { parseSurfaceCommit } from './session/index.js';
 export {
   NEXUS_SESSION_DIAGNOSTIC_LIMIT,
   NEXUS_SESSION_ERROR_CODES,
   createSessionStreamCheck,
   parseSessionEvent,
-} from './session';
+} from './session/index.js';
 export type {
   NexusSessionDiagnostic,
   NexusSessionDoneEvent,
@@ -125,11 +129,11 @@ export type {
   NexusSessionStartEvent,
   ParseSessionResult,
   SessionStreamCheck,
-} from './session';
+} from './session/index.js';
 
-export { CATALOG_CONTRACT_VERSION } from './catalog';
+export { CATALOG_CONTRACT_VERSION } from './catalog/index.js';
 export {
   CATALOG_CONTRACT_HASH_PATTERN,
   getCatalogContractHashInput,
   isCatalogContractHash,
-} from './catalog/contract-hash';
+} from './catalog/contract-hash.js';

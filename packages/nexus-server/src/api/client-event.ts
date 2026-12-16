@@ -1,5 +1,5 @@
-import { isRecord } from './request';
-import type { AgentAction } from '../agent/adapter';
+import { isRecord } from './request.js';
+import type { AgentAction } from '../agent/adapter.js';
 
 /**
  * 浏览器提交的 v0.9 action 载荷（SDK 元数据由客户端在 nexus envelope 携带；

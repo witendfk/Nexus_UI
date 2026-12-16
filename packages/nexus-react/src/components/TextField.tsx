@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { useId, useMemo, useState } from 'react';
 import type { ChangeEvent, FocusEvent } from 'react';
 import { compileSafeRegExp, toDisplayString } from '@nexus-ui/core';
-import type { RenderContext, RenderFn } from '../types';
+import type { RenderContext, RenderFn } from '../types/index.js';
 
 const labelStyle = {
   display: 'grid',

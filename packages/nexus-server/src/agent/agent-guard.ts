@@ -2,7 +2,7 @@ import type { A2UIErrorCode, A2UIMessage, Component } from '@nexus-ui/core';
 import type { CatalogRegistry } from '@nexus-ui/core';
 import { applyDataModelUpdate } from '@nexus-ui/core';
 import type { ComponentSchemaDiagnostic } from '@nexus-ui/core';
-import { resolveAgentPolicy, type AgentPolicy } from './policy';
+import { resolveAgentPolicy, type AgentPolicy } from './policy/index.js';
 
 export interface AgentSequenceOptions {
   kind: 'generate' | 'action';

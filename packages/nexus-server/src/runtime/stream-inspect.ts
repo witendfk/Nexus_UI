@@ -5,7 +5,7 @@ import {
   validateAgentStreamMessageDetailed,
   type AgentSequenceOptions,
   type AgentStreamState,
-} from '../agent/agent-guard';
+} from '../agent/agent-guard.js';
 
 /** A rejected candidate: boundaryCode carries the protocol/profile diagnostics code. */
 export class AgentCandidateError extends Error {

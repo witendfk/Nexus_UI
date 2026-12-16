@@ -1,8 +1,8 @@
-export * from './types';
+export * from './types.js';
 export {
   isA2UIMessage,
   validateA2UIMessage,
   validateNexusProfileMessage,
   validateProtocolMessage,
-} from './validator';
-export { isSafeMediaUrl } from './media-url';
+} from './validator.js';
+export { isSafeMediaUrl } from './media-url.js';

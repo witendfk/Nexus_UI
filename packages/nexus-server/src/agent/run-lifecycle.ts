@@ -1,13 +1,13 @@
 import type { NexusSurfaceCommit } from '@nexus-ui/core';
-import type { AgentMessageSource, AgentRun } from './adapter';
-import { createCatalogContractHash } from './catalog-contract';
-import { assertRunCommit, type AgentRunManager } from './run-manager';
-import { UnknownCommitError, RunTaskError } from '../runtime/run-handle';
+import type { AgentMessageSource, AgentRun } from './adapter.js';
+import { createCatalogContractHash } from './catalog-contract.js';
+import { assertRunCommit, type AgentRunManager } from './run-manager.js';
+import { UnknownCommitError, RunTaskError } from '../runtime/run-handle.js';
 import {
   reportRunDiagnostic,
   type NexusRunDiagnostic,
   type RunDiagnosticReporter,
-} from './run-diagnostic';
+} from './run-diagnostic.js';
 
 export interface RunIdentity {
   catalogId: string;

@@ -7,7 +7,7 @@
  * 流事件与 S2 的 action 请求复用同一版本基线。
  */
 
-import { CATALOG_CONTRACT_VERSION } from '../catalog';
+import { CATALOG_CONTRACT_VERSION } from '../catalog/index.js';
 
 /** Nexus Session 传输元数据版本；随 Session 契约破坏性变化提升，不做静默兼容。 */
 export const NEXUS_SESSION_VERSION = 1 as const;
@@ -84,7 +84,7 @@ export {
   NEXUS_SESSION_ERROR_CODES,
   createSessionStreamCheck,
   parseSessionEvent,
-} from './events';
+} from './events.js';
 export type {
   NexusSessionDiagnostic,
   NexusSessionDoneEvent,
@@ -96,4 +96,4 @@ export type {
   NexusSessionStartEvent,
   ParseSessionResult,
   SessionStreamCheck,
-} from './events';
+} from './events.js';

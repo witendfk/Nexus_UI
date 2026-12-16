@@ -16,10 +16,10 @@ export {
   SUPPORTED_CORE_API_VERSION,
   SUPPORTED_CORE_VERSION_RANGE,
   getReactCoreCompatibility,
-} from './version';
-export type { ReactCoreCompatibility } from './version';
-export type { RenderContext, RenderFn, RenderMap } from './types';
-export { ReactRenderer } from './renderer';
+} from './version/index.js';
+export type { ReactCoreCompatibility } from './version/index.js';
+export type { RenderContext, RenderFn, RenderMap } from './types/index.js';
+export { ReactRenderer } from './renderer/index.js';
 export {
   standardRenderMap,
   Text,
@@ -39,12 +39,12 @@ export {
   Divider,
   Video,
   AudioPlayer,
-} from './components';
-export { A2UIProvider, useA2UI, useA2UIContext } from './provider';
-export { A2UISurface } from './surface';
-export type { A2UISurfaceProps } from './surface';
-export { A2UIPreview } from './surface/preview';
-export type { A2UIPreviewProps } from './surface/preview';
-export type { A2UIProviderProps } from './provider';
-export { injectNexusStyle } from './style';
+} from './components/index.js';
+export { A2UIProvider, useA2UI, useA2UIContext } from './provider/index.js';
+export { A2UISurface } from './surface/index.js';
+export type { A2UISurfaceProps } from './surface/index.js';
+export { A2UIPreview } from './surface/preview.js';
+export type { A2UIPreviewProps } from './surface/preview.js';
+export type { A2UIProviderProps } from './provider/index.js';
+export { injectNexusStyle } from './style/index.js';
 export type { ActionEvent, VNode } from '@nexus-ui/core';

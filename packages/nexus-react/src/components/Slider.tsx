@@ -2,7 +2,7 @@
 import { createElement, useId } from 'react';
 import type { ChangeEvent } from 'react';
 import { toDisplayString } from '@nexus-ui/core';
-import type { RenderContext, RenderFn } from '../types';
+import type { RenderContext, RenderFn } from '../types/index.js';
 
 interface SliderViewProps {
   id: string;

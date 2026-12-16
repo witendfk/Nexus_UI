@@ -4,7 +4,7 @@
  */
 import { createElement } from 'react';
 import type { CSSProperties } from 'react';
-import type { RenderFn } from '../types';
+import type { RenderFn } from '../types/index.js';
 
 const baseStyle: CSSProperties = {
   padding: '6px 14px',

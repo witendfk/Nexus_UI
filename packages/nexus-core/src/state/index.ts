@@ -10,14 +10,14 @@
  */
 import { createStore } from 'zustand/vanilla';
 import type { StoreApi } from 'zustand/vanilla';
-import { applyDataModelUpdate, setValueAtPath } from '../dataModel';
+import { applyDataModelUpdate, setValueAtPath } from '../dataModel/index.js';
 import type {
   A2UIError,
   Component,
   DataPath,
   Surface,
   UpdateDataModelPayload,
-} from '../protocol/types';
+} from '../protocol/types.js';
 
 /** 内核错误记录。 */
 export type A2UIErrorRecord = A2UIError;

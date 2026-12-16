@@ -1,10 +1,10 @@
 /** A2UI Checkable 最小求值器：只实现 Basic Catalog 的确定性校验函数。 */
-import { getByPath, resolveDynamic } from '../dataModel';
-import type { CheckRule, LocalFunctionCall } from '../protocol/types';
-import { checkRegexSyntax, compileBoundedRegExp, type SafeRegExp } from './safe-regex';
+import { getByPath, resolveDynamic } from '../dataModel/index.js';
+import type { CheckRule, LocalFunctionCall } from '../protocol/types.js';
+import { checkRegexSyntax, compileBoundedRegExp, type SafeRegExp } from './safe-regex.js';
 
-export { MAX_REGEX_INPUT_LENGTH, checkRegexSyntax } from './safe-regex';
-export type { SafeRegExp } from './safe-regex';
+export { MAX_REGEX_INPUT_LENGTH, checkRegexSyntax } from './safe-regex.js';
+export type { SafeRegExp } from './safe-regex.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

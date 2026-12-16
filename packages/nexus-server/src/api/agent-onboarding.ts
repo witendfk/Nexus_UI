@@ -1,5 +1,5 @@
-import type { CatalogContractPayload } from './routes';
-import { assertValidCatalogContractPayload } from '../agent/catalog-contract-validation';
+import type { CatalogContractPayload } from './routes.js';
+import { assertValidCatalogContractPayload } from '../agent/catalog-contract-validation.js';
 
 export const AGENT_ONBOARDING_CONTRACT_VERSION = 1;
 

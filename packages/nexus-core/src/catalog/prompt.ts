@@ -1,5 +1,5 @@
-import type { CatalogDefinition } from './index';
-import { CatalogRegistry } from './index';
+import type { CatalogDefinition } from './index.js';
+import { CatalogRegistry } from './index.js';
 
 /**
  * Render a deterministic LLM prompt contract from the same catalog boundary

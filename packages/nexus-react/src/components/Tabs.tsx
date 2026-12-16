@@ -1,6 +1,6 @@
 import { createElement, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { RenderFn } from '../types';
+import type { RenderFn } from '../types/index.js';
 
 interface TabsViewProps {
   id: string;

@@ -1,5 +1,5 @@
 import type { NexusActionMetadata } from '@nexus-ui/core';
-import type { ClientActionMessage } from './client-event';
+import type { ClientActionMessage } from './client-event.js';
 
 /**
  * 目标 action HTTP 请求 envelope：v0.9 action 信封与 SDK 元数据分离（SPEC §5.1）。
@@ -11,8 +11,8 @@ export interface NexusActionRequest {
   readonly nexus: NexusActionMetadata;
 }
 
-import { parseClientActionMessage } from './client-event';
-import { isRecord } from './request';
+import { parseClientActionMessage } from './client-event.js';
+import { isRecord } from './request.js';
 
 /** Reject legacy messages; never reconstruct a client baseline from current server state. */
 export function parseNexusActionRequest(value: unknown): NexusActionRequest | null {

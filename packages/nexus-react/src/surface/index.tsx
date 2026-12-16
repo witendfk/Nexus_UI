@@ -9,9 +9,9 @@
  * 自定义事件同样不能进入 runtime；上下文同时提供可见禁用态。默认 true。
  */
 import { createElement, useCallback, useMemo, useSyncExternalStore, type ReactNode } from 'react';
-import { ReactRenderer } from '../renderer';
-import { useA2UIContext } from '../provider';
-import type { RenderContext, RenderMap } from '../types';
+import { ReactRenderer } from '../renderer/index.js';
+import { useA2UIContext } from '../provider/index.js';
+import type { RenderContext, RenderMap } from '../types/index.js';
 
 export interface A2UISurfaceProps {
   surfaceId: string;

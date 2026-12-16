@@ -6,25 +6,25 @@ import {
   createAgentStreamState,
   validateAgentStreamFinalDetailed,
   validateAgentStreamMessageDetailed,
-} from '../agent/agent-guard';
-import type { AgentSequenceOptions } from '../agent/agent-guard';
+} from '../agent/agent-guard.js';
+import type { AgentSequenceOptions } from '../agent/agent-guard.js';
 import type { ComponentSchemaDiagnostic } from '@nexus-ui/core';
-import type { AgentRun } from '../agent/adapter';
-import { reportRunDiagnostic, type NexusRunDiagnostic } from '../agent/run-diagnostic';
-import { assertPositiveSafeInteger } from '../agent/limits';
-import type { AgentRunManager } from '../agent/run-manager';
-import { RuntimeRunHandle } from '../runtime/run-handle';
-import type { RunOutcome, RuntimeRunListener } from '../runtime/run-handle';
-import { startCustomRunTask } from '../runtime/agent-runtime';
+import type { AgentRun } from '../agent/adapter.js';
+import { reportRunDiagnostic, type NexusRunDiagnostic } from '../agent/run-diagnostic.js';
+import { assertPositiveSafeInteger } from '../agent/limits.js';
+import type { AgentRunManager } from '../agent/run-manager.js';
+import { RuntimeRunHandle } from '../runtime/run-handle.js';
+import type { RunOutcome, RuntimeRunListener } from '../runtime/run-handle.js';
+import { startCustomRunTask } from '../runtime/agent-runtime.js';
 import {
   DEFAULT_SLOW_CONSUMER_TIMEOUT_MS,
   DEFAULT_SSE_HIGH_WATER_MARK,
   resolveSseBudgets,
-} from '../runtime/budgets';
-import type { AgentRuntimeBudgets } from '../runtime/budgets';
-import { RunTaskError } from '../runtime/run-handle';
-import { formatSseEvent, prepareSseResponse } from '../transport/sse';
-import type { PrepareSseResponseOptions } from '../transport/sse';
+} from '../runtime/budgets.js';
+import type { AgentRuntimeBudgets } from '../runtime/budgets.js';
+import { RunTaskError } from '../runtime/run-handle.js';
+import { formatSseEvent, prepareSseResponse } from '../transport/sse.js';
+import type { PrepareSseResponseOptions } from '../transport/sse.js';
 
 export interface SendMessagesResult {
   messages: unknown[];

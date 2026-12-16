@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import type { CSSProperties } from 'react';
-import type { RenderFn } from '../types';
+import type { RenderFn } from '../types/index.js';
 
 const alignItems = (value: unknown): CSSProperties['alignItems'] =>
   value === 'start'

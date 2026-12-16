@@ -8,8 +8,8 @@
  * 这是 action 出口 seam 的"构造"半边；"回调"半边在 runtime.triggerAction。
  * context 在 core 解析（模型在 core），故此函数留在内核，宿主/渲染层不碰。
  */
-import { resolveContext } from '../dataModel';
-import type { ActionEvent, Component } from '../protocol/types';
+import { resolveContext } from '../dataModel/index.js';
+import type { ActionEvent, Component } from '../protocol/types.js';
 
 /**
  * [seam] 由组件 action + 数据模型构造已解析的 ActionEvent；无服务端 action 返回 null。

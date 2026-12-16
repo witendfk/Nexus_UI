@@ -1,7 +1,7 @@
 /** Column：纵向 flex 容器；支持 align（交叉轴）/ justify（主轴）。 */
 import { createElement } from 'react';
 import type { CSSProperties } from 'react';
-import type { RenderFn } from '../types';
+import type { RenderFn } from '../types/index.js';
 
 const alignItems = (a: unknown): CSSProperties['alignItems'] =>
   a === 'center' ? 'center' : a === 'end' ? 'flex-end' : a === 'start' ? 'flex-start' : undefined;

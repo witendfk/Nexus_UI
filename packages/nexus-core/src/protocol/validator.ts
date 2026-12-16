@@ -5,15 +5,15 @@
  * 判断 Nexus 当前 Runtime Profile 是否支持。旧的 `validateA2UIMessage` 保持兼容，
  * 等价于先协议校验、再 Profile 校验。
  */
-import { PROTOCOL_VERSION } from './types';
-import type { A2UIError, A2UIMessage, ParseResult } from './types';
+import { PROTOCOL_VERSION } from './types.js';
+import type { A2UIError, A2UIMessage, ParseResult } from './types.js';
 import {
   MAX_REGEX_PATTERN_LENGTH,
   SUPPORTED_CHECK_FUNCTIONS,
   getRegexPatternRejection,
-} from '../checks';
-import { isUnsafeSegment } from '../dataModel';
-import { isSafeMediaUrl } from './media-url';
+} from '../checks/index.js';
+import { isUnsafeSegment } from '../dataModel/index.js';
+import { isSafeMediaUrl } from './media-url.js';
 
 const MESSAGE_KEYS = [
   'createSurface',

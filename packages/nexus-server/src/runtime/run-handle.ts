@@ -1,4 +1,4 @@
-import { DEFAULT_STORAGE_BUDGETS, jsonBytes, type AgentRuntimeBudgets } from './budgets';
+import { DEFAULT_STORAGE_BUDGETS, jsonBytes, type AgentRuntimeBudgets } from './budgets.js';
 import type { NexusSurfaceCommit } from '@nexus-ui/core';
 import {
   NEXUS_SESSION_DIAGNOSTIC_LIMIT,
@@ -6,9 +6,9 @@ import {
   type NexusSessionDiagnostic,
   type NexusSessionErrorCode,
 } from '@nexus-ui/core';
-import type { AgentSequenceOptions } from '../agent/agent-guard';
-import type { AgentRunManager } from '../agent/run-manager';
-import type { RunIdentity } from '../agent/run-lifecycle';
+import type { AgentSequenceOptions } from '../agent/agent-guard.js';
+import type { AgentRunManager } from '../agent/run-manager.js';
+import type { RunIdentity } from '../agent/run-lifecycle.js';
 
 /** Session 错误码枚举（SPEC §5.4）；枚举定义在 core，wire 与运行共用一份。 */
 export type RuntimeErrorCode = NexusSessionErrorCode;

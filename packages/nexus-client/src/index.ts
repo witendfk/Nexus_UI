@@ -1,4 +1,4 @@
-export { createClientSession } from './session';
+export { createClientSession } from './session.js';
 export type {
   ActionRequest,
   ClientSession,
@@ -9,8 +9,13 @@ export type {
   RunResult,
   SurfacePhase,
   SurfaceStatus,
-} from './session';
-export { NEXUS_RUN_ID_HEADER } from './transport';
-export type { SessionTransport, SseFrame, TransportRequest, TransportResponse } from './transport';
-export { fetchSseTransport } from './transport/fetch-sse';
-export type { SseTransportOptions } from './transport/fetch-sse';
+} from './session.js';
+export { NEXUS_RUN_ID_HEADER } from './transport/index.js';
+export type {
+  SessionTransport,
+  SseFrame,
+  TransportRequest,
+  TransportResponse,
+} from './transport/index.js';
+export { fetchSseTransport } from './transport/fetch-sse.js';
+export type { SseTransportOptions } from './transport/fetch-sse.js';

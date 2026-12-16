@@ -4,6 +4,8 @@
     "noEmit": false,
     "rootDir": "src",
     "outDir": "dist",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
     "sourceMap": true,
     "composite": false,
     "baseUrl": ".",

@@ -1,7 +1,7 @@
 /** Image：url（{path} 绑定已解析）+ fit（cover/contain）+ variant（avatar 圆形头像）。 */
 import { createElement } from 'react';
 import { isSafeMediaUrl, toDisplayString } from '@nexus-ui/core';
-import type { RenderFn } from '../types';
+import type { RenderFn } from '../types/index.js';
 
 /** 解析后的 URL 未通过 http(s) 判定时不输出 src，渲染带说明性 alt 的占位。 */
 const BLOCKED_ALT = '媒体 URL 不安全，已阻止加载';

@@ -1,10 +1,10 @@
-import { AgentAdapter } from '../agent/adapter';
-import type { AgentPrepareOptions } from '../agent/adapter';
-import type { AgentRunManager, AgentRunRecord } from '../agent/run-manager';
-import { SurfaceScheduler } from './surface-scheduler';
-import { validateBudgets, type AgentRuntimeBudgets } from './budgets';
-import type { AgentRuntimeOptions } from './agent-runtime';
-import type { AgentSchedulerOptions, EnqueueOutcome } from './agent-runtime';
+import { AgentAdapter } from '../agent/adapter.js';
+import type { AgentPrepareOptions } from '../agent/adapter.js';
+import type { AgentRunManager, AgentRunRecord } from '../agent/run-manager.js';
+import { SurfaceScheduler } from './surface-scheduler.js';
+import { validateBudgets, type AgentRuntimeBudgets } from './budgets.js';
+import type { AgentRuntimeOptions } from './agent-runtime.js';
+import type { AgentSchedulerOptions, EnqueueOutcome } from './agent-runtime.js';
 
 /**
  * High-level transport-neutral entry (S3.2, SPEC §6.1; DESIGN D12). The

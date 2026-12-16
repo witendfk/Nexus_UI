@@ -8,10 +8,10 @@
  * 收到终态为运行不完整，消费方不得据此推断成功。
  */
 
-import { CATALOG_CONTRACT_VERSION } from '../catalog';
-import type { A2UIError, A2UIMessage } from '../protocol';
-import { validateProtocolMessage } from '../protocol';
-import { NEXUS_SESSION_VERSION, parseSurfaceCommit, type NexusSurfaceCommit } from './index';
+import { CATALOG_CONTRACT_VERSION } from '../catalog/index.js';
+import type { A2UIError, A2UIMessage } from '../protocol/index.js';
+import { validateProtocolMessage } from '../protocol/index.js';
+import { NEXUS_SESSION_VERSION, parseSurfaceCommit, type NexusSurfaceCommit } from './index.js';
 
 /**
  * 诊断文本上限（字符数）：error 的 `message` 与 diagnostics 条目的 `message`

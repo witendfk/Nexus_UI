@@ -1,6 +1,6 @@
 import { parseSurfaceCommit } from '@nexus-ui/core';
 import type { NexusSurfaceCommit } from '@nexus-ui/core';
-import { assertPositiveSafeInteger } from './limits';
+import { assertPositiveSafeInteger } from './limits.js';
 
 export type AgentRunState = 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled';
 

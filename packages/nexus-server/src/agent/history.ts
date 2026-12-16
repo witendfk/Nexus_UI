@@ -1,6 +1,6 @@
-import { DEFAULT_STORAGE_BUDGETS, jsonBytes } from '../runtime/budgets';
-import type { AgentTurn } from './agent-turn';
-import { assertPositiveSafeInteger } from './limits';
+import { DEFAULT_STORAGE_BUDGETS, jsonBytes } from '../runtime/budgets.js';
+import type { AgentTurn } from './agent-turn.js';
+import { assertPositiveSafeInteger } from './limits.js';
 
 export interface SurfaceHistoryStore {
   getHistory(surfaceId: string): Promise<readonly AgentTurn[]>;

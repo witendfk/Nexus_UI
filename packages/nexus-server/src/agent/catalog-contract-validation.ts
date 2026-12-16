@@ -3,13 +3,13 @@ import {
   createCatalogPromptContract,
   type CatalogDefinition,
 } from '@nexus-ui/core';
-import { SERVER_API_VERSION } from '../version';
-import type { CatalogContractPayload } from '../api/routes';
+import { SERVER_API_VERSION } from '../version.js';
+import type { CatalogContractPayload } from '../api/routes.js';
 import {
   CATALOG_CONTRACT_VERSION,
   createCatalogContractHash,
   isCatalogContractHash,
-} from './catalog-contract';
+} from './catalog-contract.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

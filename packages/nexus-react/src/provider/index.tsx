@@ -15,9 +15,9 @@ import type {
   RuntimeOptions,
   VNode,
 } from '@nexus-ui/core';
-import { standardRenderMap } from '../components';
-import { ReactRenderer } from '../renderer';
-import type { RenderContext, RenderMap } from '../types';
+import { standardRenderMap } from '../components/index.js';
+import { ReactRenderer } from '../renderer/index.js';
+import type { RenderContext, RenderMap } from '../types/index.js';
 
 interface A2UIContextValue {
   runtime: A2UIRuntime;

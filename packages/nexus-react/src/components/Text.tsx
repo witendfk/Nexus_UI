@@ -1,7 +1,7 @@
 /** Text：text（{path} 绑定已在 tree-builder 解析）+ variant（官方 7 档全消费，默认 body→p）。 */
 import { createElement } from 'react';
 import { toDisplayString } from '@nexus-ui/core';
-import type { RenderFn } from '../types';
+import type { RenderFn } from '../types/index.js';
 
 export const Text: RenderFn = (vnode) => {
   const text = toDisplayString(vnode.props.text);

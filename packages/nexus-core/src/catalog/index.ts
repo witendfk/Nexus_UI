@@ -5,8 +5,8 @@
  * 注册闸门执行 SPEC §4.2 的全部拒绝规则（未知键、不支持 schema 语法、
  * 矛盾声明、受支持范围越界）；注册期失败即抛错，不做静默兼容。
  */
-import { SUPPORTED_CHECK_FUNCTIONS } from '../checks';
-import type { Component } from '../protocol/types';
+import { SUPPORTED_CHECK_FUNCTIONS } from '../checks/index.js';
+import type { Component } from '../protocol/types.js';
 import {
   CATALOG_FIELD_ORIGINS,
   validateComponentPolicyDiagnostics,
@@ -21,7 +21,7 @@ import {
   type ComponentPropsSchema,
   type ComponentSchemaDiagnostic,
   type ComponentSchemaNode,
-} from './schema';
+} from './schema.js';
 
 export interface CatalogDefinition {
   readonly catalogId: string;
@@ -39,14 +39,14 @@ export type {
   CatalogFieldOrigin,
   CatalogFieldPolicy,
   ComponentSchemaDiagnostic,
-} from './schema';
-export { isDataBinding, validateInputValueDiagnostics } from './schema';
+} from './schema.js';
+export { isDataBinding, validateInputValueDiagnostics } from './schema.js';
 export {
   CATALOG_CONTRACT_HASH_PATTERN,
   CATALOG_CONTRACT_VERSION,
   getCatalogContractHashInput,
   isCatalogContractHash,
-} from './contract-hash';
+} from './contract-hash.js';
 
 const DEFINITION_KEYS: readonly string[] = ['catalogId', 'components', 'actions'];
 const DECLARATION_KEYS: readonly string[] = [

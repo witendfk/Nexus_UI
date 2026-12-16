@@ -3,14 +3,14 @@ import {
   AGENT_ONBOARDING_CHECKS,
   AGENT_ONBOARDING_CONTRACT_VERSION,
   type AgentOnboardingContractPayload,
-} from '../api/agent-onboarding';
-import { SERVER_API_VERSION } from '../version';
-import { assertValidCatalogContractPayload } from './catalog-contract-validation';
+} from '../api/agent-onboarding.js';
+import { SERVER_API_VERSION } from '../version.js';
+import { assertValidCatalogContractPayload } from './catalog-contract-validation.js';
 import {
   verifyExternalAgentIntegration,
   type ExternalAgentVerificationOptions,
   type ExternalAgentVerificationReport,
-} from './verification';
+} from './verification.js';
 
 export interface ExternalAgentOnboardingVerificationOptions extends Omit<
   ExternalAgentVerificationOptions,

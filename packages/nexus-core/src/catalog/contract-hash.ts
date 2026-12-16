@@ -5,7 +5,7 @@
  * 键序无关的 stableStringify({ contractVersion, catalog })。本模块刻意不引入
  * 摘要实现——Node 端用 node:crypto，浏览器端用 Web Crypto，摘要值必须一致。
  */
-import type { CatalogDefinition } from './index';
+import type { CatalogDefinition } from './index.js';
 
 /** 本 SDK 解释的已发布 Catalog 契约版本。 */
 export const CATALOG_CONTRACT_VERSION = 2 as const;

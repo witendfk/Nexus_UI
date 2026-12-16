@@ -1,6 +1,6 @@
 /** Card：单子（child）容器，带边框/圆角/内边距/轻阴影。 */
 import { createElement } from 'react';
-import type { RenderFn } from '../types';
+import type { RenderFn } from '../types/index.js';
 
 export const Card: RenderFn = (vnode, children) =>
   createElement(

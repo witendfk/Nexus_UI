@@ -17,7 +17,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "build": "pnpm --filter @nexus-ui/core build && rm -rf dist && tsc -p tsconfig.build.json && node ../../scripts/fix-esm-imports.mjs dist",
+    "build": "pnpm --filter @nexus-ui/core build && rm -rf dist && tsc -p tsconfig.build.json",
     "test": "tsx --test tests/*.test.ts test/**/*.test.ts test/*.test.ts",
     "lint": "eslint src tests test --ext .ts"
   },

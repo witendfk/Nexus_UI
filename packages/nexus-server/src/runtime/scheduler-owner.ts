@@ -1,5 +1,5 @@
-import type { AgentRunManager } from '../agent/run-manager';
-import { SurfaceScheduler, type SurfaceSchedulerOptions } from './surface-scheduler';
+import type { AgentRunManager } from '../agent/run-manager.js';
+import { SurfaceScheduler, type SurfaceSchedulerOptions } from './surface-scheduler.js';
 
 // The owner is the identity boundary shared by adapter and custom-run entrypoints.
 // Weak keys do not keep a discarded runtime alive.

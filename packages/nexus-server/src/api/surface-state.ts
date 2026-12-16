@@ -2,8 +2,8 @@ import type Koa from 'koa';
 import type Router from '@koa/router';
 import type { NexusSurfaceCommit } from '@nexus-ui/core';
 
-import type { AgentAccessHooks, AgentAccessReadHook } from '../agent/adapter';
-import type { AgentRunManager } from '../agent/run-manager';
+import type { AgentAccessHooks, AgentAccessReadHook } from '../agent/adapter.js';
+import type { AgentRunManager } from '../agent/run-manager.js';
 
 /**
  * S2.5.3 按运行查询的固定提交基线（SPEC §5.1）。

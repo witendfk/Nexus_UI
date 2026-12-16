@@ -1,13 +1,13 @@
 import { JSONLBuffer } from '@nexus-ui/core';
-import type { CatalogContractReference } from './catalog-contract';
+import type { CatalogContractReference } from './catalog-contract.js';
 import type {
   AgentAction,
   AgentActionContext,
   AgentActionHandler,
   AgentGenerationSource,
   AgentMessageSource,
-} from './adapter';
-import type { AgentTurn } from './agent-turn';
+} from './adapter.js';
+import type { AgentTurn } from './agent-turn.js';
 
 export interface ExternalAgentRpcConfig {
   endpoint: string;

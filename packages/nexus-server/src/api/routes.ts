@@ -3,19 +3,19 @@ import Router from '@koa/router';
 import { CatalogRegistry, createCatalogPromptContract } from '@nexus-ui/core';
 import type { CatalogDefinition } from '@nexus-ui/core';
 
-import type { AgentAdapter, AgentAccessHooks } from '../agent/adapter';
-import type { AgentRunManager, AgentRunRecord } from '../agent/run-manager';
-import type { EnqueueOutcome } from '../runtime/agent-runtime';
-import { parseNexusActionRequest } from './nexus-request';
-import { isRecord, readJsonBody } from './request';
-import { sendAgentRun, sseOptionsFromBudgets } from './send-messages';
-import { registerSurfaceStateQueryRoute } from './surface-state';
-import { SERVER_API_VERSION } from '../version';
+import type { AgentAdapter, AgentAccessHooks } from '../agent/adapter.js';
+import type { AgentRunManager, AgentRunRecord } from '../agent/run-manager.js';
+import type { EnqueueOutcome } from '../runtime/agent-runtime.js';
+import { parseNexusActionRequest } from './nexus-request.js';
+import { isRecord, readJsonBody } from './request.js';
+import { sendAgentRun, sseOptionsFromBudgets } from './send-messages.js';
+import { registerSurfaceStateQueryRoute } from './surface-state.js';
+import { SERVER_API_VERSION } from '../version.js';
 import {
   createAgentOnboardingContract,
   type AgentOnboardingContractPayload,
-} from './agent-onboarding';
-import { CATALOG_CONTRACT_VERSION, createCatalogContractHash } from '../agent/catalog-contract';
+} from './agent-onboarding.js';
+import { CATALOG_CONTRACT_VERSION, createCatalogContractHash } from '../agent/catalog-contract.js';
 
 function invalidRequest(ctx: Koa.Context, message: string): void {
   ctx.status = 400;

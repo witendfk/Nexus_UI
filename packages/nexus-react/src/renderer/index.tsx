@@ -12,8 +12,8 @@
 import { createElement, cloneElement, isValidElement, Fragment } from 'react';
 import type { ReactNode } from 'react';
 import type { VNode } from '@nexus-ui/core';
-import { standardRenderMap } from '../components';
-import type { RenderContext, RenderMap } from '../types';
+import { standardRenderMap } from '../components/index.js';
+import type { RenderContext, RenderMap } from '../types/index.js';
 
 const placeholderStyle = { opacity: 0.4, fontStyle: 'italic', color: '#888' } as const;
 const unknownStyle = { color: '#c00', border: '1px dashed #c00', padding: 4 } as const;
