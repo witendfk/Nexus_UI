@@ -11,6 +11,8 @@ pnpm --filter @nexus-ui/react test:browser
 
 打开 `http://127.0.0.1:4174/`。`build:browser` 可独立检查夹具打包，输出位于本目录被忽略的 `dist/`，不进入 SDK 发布产物。
 
+要在生产构建上复跑同一组操作（核对 `sideEffects: false` 打包后的行为）：`pnpm --filter @nexus-ui/react build:browser`，再 `pnpm --filter @nexus-ui/react exec vite preview --config test/browser/vite.config.ts --host 127.0.0.1 --port 4175 --strictPort`，打开 `http://127.0.0.1:4175/`。开发服务器把 `@nexus-ui/*` 解析到各包的 `dist` 根入口，两个入口消费的是同一份产物，区别只在是否经过打包与树摇。
+
 每轮点击「重置验收夹具」使用新会话。生成目标 A/B 在同一会话只创建一次，遵循 client 不复用已跟踪 surface 的规则。删除按钮调用 core 的受控视图删除，仅验证视图/草稿/渲染隔离；不模拟服务端删除或销毁 client 跟踪记录。恢复仅使用本夹具同次成功提交的固定快照，不能代表任意 JSON 的来源可信。
 
 | 操作 | 应观察到 |
@@ -25,4 +27,4 @@ pnpm --filter @nexus-ui/react test:browser
 | 挂起 action 后取消，再点击交付终态 | 动作保持关闭，资源 active=0，opens=closes；本替身关闭后停止送帧，不替代 headless 的不协作晚到帧反例 |
 | 删除 B | B 控件消失，A 视图/草稿/动作不变 |
 
-「公开契约观测」展示实际 transport 请求与关闭计数。记录来自实际浏览器操作；启动命令本身不是自动浏览器测试，也不代表跨浏览器、移动端或完整 WCAG 验收。最终阶段证据见 [S4-ACCEPTANCE](../../../../docs/tasks/S4-ACCEPTANCE.md)。
+「公开契约观测」展示实际 transport 请求与关闭计数。记录来自实际浏览器操作；启动命令本身不是自动浏览器测试，也不代表跨浏览器、移动端或完整 WCAG 验收。S4 的证据见 [S4-ACCEPTANCE](../../../../docs/tasks/S4-ACCEPTANCE.md)，在最终产物与生产构建上的复跑记录见 [CURRENT](../../../../docs/tasks/CURRENT.md) 的 S5.5 交付摘要。

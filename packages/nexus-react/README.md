@@ -46,6 +46,7 @@ import { CatalogRegistry, standardCatalogComponentDeclarations } from '@nexus-ui
 import { A2UIProvider, A2UISurface, injectNexusStyle } from '@nexus-ui/react';
 
 // 可选：显式选择基线动画；import 本身无全局样式副作用。
+// 挂载淡入只动透明度。系统开启“减少动态效果”时不播放；宿主给自己的组件写的 animation 规则总是优先。
 injectNexusStyle();
 
 // 宿主可信装配；实际接入使用与服务端同源的 Catalog v2 声明。
