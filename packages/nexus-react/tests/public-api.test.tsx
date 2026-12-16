@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, expect, it } from 'vitest';
 import * as publicApi from '../src/index';
+import { distExportKeys } from '../../../scripts/release/dist-snapshot.mjs';
+
+// vitest 在包目录运行（jsdom 环境下 import.meta.url 不可靠，用 cwd 相对路径）
+const PACKAGE_DIR = process.cwd();
 
 describe('React public API surface', () => {
   it('exports only the documented root-entry contract', () => {
@@ -38,6 +42,10 @@ describe('React public API surface', () => {
       'useA2UI',
       'useA2UIContext',
     ]);
+  });
+
+  it('built dist exports the same contract as source', async () => {
+    assert.deepEqual(await distExportKeys(PACKAGE_DIR), Object.keys(publicApi).sort());
   });
 
   it('reports the supported core range', () => {

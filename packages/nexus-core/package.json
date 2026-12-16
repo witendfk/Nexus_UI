@@ -2,7 +2,7 @@
   "name": "@nexus-ui/core",
   "version": "0.1.0",
   "private": true,
-  "description": "Nexus UI 内核 —— 框架无关的 A2UI v0.9 流式协议运行时（仅依赖 zustand）。",
+  "description": "Nexus UI 内核 —— 框架无关的 A2UI v0.9 流式协议运行时（零运行时依赖）。",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -17,6 +17,10 @@
     "dist",
     "README.md"
   ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
@@ -24,13 +28,10 @@
     "test:coverage": "NODE_OPTIONS='--import tsx --no-warnings' c8 mocha",
     "lint": "eslint src --ext .ts"
   },
-  "dependencies": {
-    "zustand": "^4.5.5"
-  },
   "devDependencies": {
     "@types/chai": "^5.2.0",
     "@types/mocha": "^10.0.7",
-    "@types/node": "^18.19.50",
+    "@types/node": "^24",
     "c8": "^9.1.0",
     "chai": "^5.1.1",
     "mocha": "^10.7.0",

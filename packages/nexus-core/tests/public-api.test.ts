@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'mocha';
+import { fileURLToPath } from 'node:url';
 import * as publicApi from '../src/index';
+import { distExportKeys } from '../../../scripts/release/dist-snapshot.mjs';
+
+const PACKAGE_DIR = fileURLToPath(new URL('../', import.meta.url));
 
 describe('core public API surface', () => {
   it('exports only the documented root-entry contract', () => {
@@ -59,5 +63,9 @@ describe('core public API surface', () => {
     assert.equal(publicApi.CORE_API_VERSION, 1);
     assert.equal(publicApi.PROTOCOL_VERSION, 'v0.9');
     assert.equal(publicApi.VERSION, '0.1.0');
+  });
+
+  it('built dist exports the same contract as source', async () => {
+    assert.deepEqual(await distExportKeys(PACKAGE_DIR), Object.keys(publicApi).sort());
   });
 });

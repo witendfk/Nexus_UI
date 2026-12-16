@@ -5,6 +5,7 @@
   "description": "Nexus UI server SDK：Agent 装配、guard、SSE 传输与宿主显式注入契约（参考服务在 examples/playground-server）。",
   "type": "module",
   "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -15,6 +16,10 @@
     "dist",
     "README.md"
   ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "pnpm --filter @nexus-ui/core build && rm -rf dist && tsc -p tsconfig.build.json",
@@ -23,15 +28,21 @@
   },
   "dependencies": {
     "@nexus-ui/core": "workspace:*",
-    "@koa/cors": "^5.0.0",
     "@koa/router": "^12.0.1",
-    "koa": "^2.15.3"
+    "@types/koa": "^2.15.0",
+    "@types/koa__router": "^12.0.4"
+  },
+  "peerDependencies": {
+    "koa": "^2.15.0"
+  },
+  "peerDependenciesMeta": {
+    "koa": {
+      "optional": true
+    }
   },
   "devDependencies": {
-    "@types/koa": "^2.15.0",
-    "@types/koa__cors": "^5.0.0",
-    "@types/koa__router": "^12.0.4",
-    "@types/node": "^18.19.50",
+    "@types/node": "^24",
+    "koa": "^2.15.3",
     "tsx": "^4.19.2",
     "typescript": "^5.5.4"
   }

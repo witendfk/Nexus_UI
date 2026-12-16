@@ -111,6 +111,8 @@ export type {
 } from './runtime/run-handle.js';
 export { RuntimeRunHandle } from './runtime/run-handle.js';
 export { createAgentRouter } from './api/routes.js';
+// 非 Koa 的 HTTP 宿主经它解析 action 信封，与 Koa 路由用同一份校验（S5.4.6）。
+export { parseNexusActionRequest } from './api/nexus-request.js';
 export type { NexusActionRequest } from './api/nexus-request.js';
 export type { SurfaceStateBaseline } from './api/surface-state.js';
 export type {

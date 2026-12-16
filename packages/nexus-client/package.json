@@ -16,6 +16,10 @@
   "files": [
     "dist"
   ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
@@ -26,7 +30,7 @@
     "@nexus-ui/core": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^18.19.50",
+    "@types/node": "^24",
     "tsx": "^4.19.2",
     "typescript": "^5.5.4"
   }

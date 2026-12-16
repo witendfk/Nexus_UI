@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import * as publicApi from '@nexus-ui/server';
+import { distStatus } from '../../../scripts/release/dist-snapshot.mjs';
+
+const PACKAGE_DIR = fileURLToPath(new URL('../', import.meta.url));
 // S3.2 迁移：新增运行时句柄契约导出。类型导出在 Object.keys 快照中不可见，
 // 以 type-only 再导出在 typecheck 时锚定其存在于公开入口。
 export type {
@@ -54,6 +58,7 @@ describe('server host-assembly public API surface', () => {
       'createExternalAgentActionHandler',
       'createExternalAgentGenerationSource',
       'fetchPublishedCatalogs',
+      'parseNexusActionRequest',
       'sendAgentRun',
       'validateAgentSequence',
       'validateAgentStreamFinal',
@@ -79,5 +84,9 @@ describe('server host-assembly public API surface', () => {
     assert.equal(publicApi.VERSION, '0.1.0');
     assert.equal(publicApi.SERVER_API_VERSION, 1);
     assert.equal(publicApi.NEXUS_RUN_ID_HEADER, 'X-Nexus-Run-Id');
+  });
+
+  it('snapshot reads a dist built from the current source', () => {
+    assert.ok(distStatus(PACKAGE_DIR) === 'fresh', 'dist 缺失或早于源码：请先 pnpm build');
   });
 });

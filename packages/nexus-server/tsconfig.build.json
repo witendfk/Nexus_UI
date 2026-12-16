@@ -6,7 +6,6 @@
     "outDir": "dist",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "sourceMap": true,
     "composite": false,
     "baseUrl": ".",
     "paths": {

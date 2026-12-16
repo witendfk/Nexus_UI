@@ -1,10 +1,10 @@
 {
-  "//": "公共编译选项，被各包 tsconfig 继承。不提供 @nexus-ui/* 的 paths 别名：消费方（含 SDK 包间）类型解析一律走 node_modules 的当前 dist 声明，避免源码别名掩盖产物类型问题；仓外安装同口径。",
+  "//": "公共编译选项，被各包 tsconfig 继承。不提供 @nexus-ui/* 的 paths 别名：消费方（含 SDK 包间）类型解析一律走 node_modules 的当前 dist 声明，避免源码别名掩盖产物类型问题；仓外安装同口径。不产出 source map：map 会指向不随包发布的源码，安装后不可用（DESIGN D10）。",
   "compilerOptions": {
     "target": "ES2020",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ES2020"],
+    "lib": ["ES2022"],
 
     "strict": true,
     "noImplicitAny": true,
@@ -26,8 +26,8 @@
     "verbatimModuleSyntax": false,
 
     "declaration": true,
-    "declarationMap": true,
-    "sourceMap": true,
+    "declarationMap": false,
+    "sourceMap": false,
 
     "jsx": "react-jsx"
   }

@@ -17,6 +17,10 @@
     "dist",
     "README.md"
   ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build": "pnpm --filter @nexus-ui/core build && rm -rf dist && tsc -p tsconfig.build.json",

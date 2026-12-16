@@ -64,8 +64,8 @@ importers:
         specifier: ^12.0.4
         version: 12.0.5
       '@types/node':
-        specifier: ^18.19.50
-        version: 18.19.130
+        specifier: ^24
+        version: 24.19.0
       tsx:
         specifier: ^4.19.2
         version: 4.23.15
@@ -110,8 +110,8 @@ importers:
         specifier: ^5.0.0
         version: 5.0.1
       '@types/node':
-        specifier: ^18.19.50
-        version: 18.19.130
+        specifier: ^24
+        version: 24.19.0
       '@types/react':
         specifier: ^18.3.5
         version: 18.3.31
@@ -120,7 +120,7 @@ importers:
         version: 18.3.7(@types/react@18.3.31)
       '@vitejs/plugin-react':
         specifier: ^4.3.1
-        version: 4.7.0(vite@5.4.21(@types/node@18.19.130))
+        version: 4.7.0(vite@5.4.21(@types/node@24.19.0))
       jsdom:
         specifier: ^24.1.1
         version: 24.1.3
@@ -132,10 +132,10 @@ importers:
         version: 5.9.3
       vite:
         specifier: ^5.4.2
-        version: 5.4.21(@types/node@18.19.130)
+        version: 5.4.21(@types/node@24.19.0)
       vitest:
         specifier: ^1.6.0
-        version: 1.6.1(@types/node@18.19.130)(jsdom@24.1.3)
+        version: 1.6.1(@types/node@24.19.0)(jsdom@24.1.3)
 
   packages/nexus-client:
     dependencies:
@@ -144,8 +144,8 @@ importers:
         version: link:../nexus-core
     devDependencies:
       '@types/node':
-        specifier: ^18.19.50
-        version: 18.19.130
+        specifier: ^24
+        version: 24.19.0
       tsx:
         specifier: ^4.19.2
         version: 4.23.15
@@ -154,10 +154,6 @@ importers:
         version: 5.9.3
 
   packages/nexus-core:
-    dependencies:
-      zustand:
-        specifier: ^4.5.5
-        version: 4.5.7(@types/react@18.3.31)(react@18.3.1)
     devDependencies:
       '@types/chai':
         specifier: ^5.2.0
@@ -166,8 +162,8 @@ importers:
         specifier: ^10.0.7
         version: 10.0.10
       '@types/node':
-        specifier: ^18.19.50
-        version: 18.19.130
+        specifier: ^24
+        version: 24.19.0
       c8:
         specifier: ^9.1.0
         version: 9.1.0
@@ -223,31 +219,25 @@ importers:
 
   packages/nexus-server:
     dependencies:
-      '@koa/cors':
-        specifier: ^5.0.0
-        version: 5.0.0
       '@koa/router':
         specifier: ^12.0.1
         version: 12.0.2
       '@nexus-ui/core':
         specifier: workspace:*
         version: link:../nexus-core
-      koa:
-        specifier: ^2.15.3
-        version: 2.16.4
-    devDependencies:
       '@types/koa':
         specifier: ^2.15.0
         version: 2.15.2
-      '@types/koa__cors':
-        specifier: ^5.0.0
-        version: 5.0.1
       '@types/koa__router':
         specifier: ^12.0.4
         version: 12.0.5
+    devDependencies:
       '@types/node':
-        specifier: ^18.19.50
-        version: 18.19.130
+        specifier: ^24
+        version: 24.19.0
+      koa:
+        specifier: ^2.15.3
+        version: 2.16.4
       tsx:
         specifier: ^4.19.2
         version: 4.23.15
@@ -2383,11 +2373,6 @@ packages:
   url-parse@1.5.10:
     resolution: {integrity: sha512-WypcfiRhfeUP9vvF0j6rw0J3hrWrw6iZv3+22h6iRMJ/8z1Tj6XfLP4DsUix5MhMPnXpiHDoKyoZ/bdCkwBCiQ==}
 
-  use-sync-external-store@1.6.0:
-    resolution: {integrity: sha512-Pp6GSwGP/NrPIrxVFAIkOQeyw8lFenOHijQWkUTrDvrF4ALqylP2C/KCkeS9dpUM3KvYRQhna5vt7IL95+ZQ9w==}
-    peerDependencies:
-      react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
-
   v8-to-istanbul@9.3.0:
     resolution: {integrity: sha512-kiGUalWN+rgBJ/1OHZsBtU4rXZOfj/7rKQxULKlIzwzQSvMJUUNgPwJEEh7gU6xEVxC0ahoOBvN2YI8GH6FNgA==}
     engines: {node: '>=10.12.0'}
@@ -2576,21 +2561,6 @@ packages:
 
   zod@3.25.76:
     resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
-
-  zustand@4.5.7:
-    resolution: {integrity: sha512-CHOUy7mu3lbD6o6LJLfllpjkzhHXSBlX8B9+qPddUsIfeF5S/UZ5q0kmCsnRqT1UHFQZchNFDDzMbQsuesHWlw==}
-    engines: {node: '>=12.7.0'}
-    peerDependencies:
-      '@types/react': '>=16.8'
-      immer: '>=9.0.6'
-      react: '>=16.8'
-    peerDependenciesMeta:
-      '@types/react':
-        optional: true
-      immer:
-        optional: true
-      react:
-        optional: true
 
 snapshots:
 
@@ -3073,7 +3043,7 @@ snapshots:
 
   '@types/accepts@1.3.7':
     dependencies:
-      '@types/node': 18.19.130
+      '@types/node': 24.19.0
 
   '@types/aria-query@5.0.4': {}
 
@@ -3101,7 +3071,7 @@ snapshots:
   '@types/body-parser@1.19.6':
     dependencies:
       '@types/connect': 3.4.38
-      '@types/node': 18.19.130
+      '@types/node': 24.19.0
 
   '@types/chai@5.2.3':
     dependencies:
@@ -3110,7 +3080,7 @@ snapshots:
 
   '@types/connect@3.4.38':
     dependencies:
-      '@types/node': 18.19.130
+      '@types/node': 24.19.0
 
   '@types/content-disposition@0.5.9': {}
 
@@ -3119,7 +3089,7 @@ snapshots:
       '@types/connect': 3.4.38
       '@types/express': 5.0.6
       '@types/keygrip': 1.0.6
-      '@types/node': 18.19.130
+      '@types/node': 24.19.0
 
   '@types/deep-eql@4.0.2': {}
 
@@ -3127,7 +3097,7 @@ snapshots:
 
   '@types/express-serve-static-core@5.1.1':
     dependencies:
-      '@types/node': 18.19.130
+      '@types/node': 24.19.0
       '@types/qs': 6.15.1
       '@types/range-parser': 1.2.7
       '@types/send': 1.2.1
@@ -3159,7 +3129,7 @@ snapshots:
       '@types/http-errors': 2.0.5
       '@types/keygrip': 1.0.6
       '@types/koa-compose': 3.2.9
-      '@types/node': 18.19.130
+      '@types/node': 24.19.0
 
   '@types/koa__cors@5.0.1':
     dependencies:
@@ -3173,7 +3143,7 @@ snapshots:
 
   '@types/node-fetch@2.6.13':
     dependencies:
-      '@types/node': 18.19.130
+      '@types/node': 24.19.0
       form-data: 4.0.6
 
   '@types/node@18.19.130':
@@ -3183,7 +3153,6 @@ snapshots:
   '@types/node@24.19.0':
     dependencies:
       undici-types: 7.24.6
-    optional: true
 
   '@types/prop-types@15.7.15': {}
 
@@ -3202,12 +3171,12 @@ snapshots:
 
   '@types/send@1.2.1':
     dependencies:
-      '@types/node': 18.19.130
+      '@types/node': 24.19.0
 
   '@types/serve-static@2.2.0':
     dependencies:
       '@types/http-errors': 2.0.5
-      '@types/node': 18.19.130
+      '@types/node': 24.19.0
 
   '@typescript-eslint/eslint-plugin@7.18.0(@typescript-eslint/parser@7.18.0(eslint@8.57.1)(typescript@5.9.3))(eslint@8.57.1)(typescript@5.9.3)':
     dependencies:
@@ -3291,18 +3260,6 @@ snapshots:
       eslint-visitor-keys: 3.4.3
 
   '@ungap/structured-clone@1.3.1': {}
-
-  '@vitejs/plugin-react@4.7.0(vite@5.4.21(@types/node@18.19.130))':
-    dependencies:
-      '@babel/core': 7.29.7
-      '@babel/plugin-transform-react-jsx-self': 7.29.7(@babel/core@7.29.7)
-      '@babel/plugin-transform-react-jsx-source': 7.29.7(@babel/core@7.29.7)
-      '@rolldown/pluginutils': 1.0.0-beta.27
-      '@types/babel__core': 7.20.5
-      react-refresh: 0.17.0
-      vite: 5.4.21(@types/node@18.19.130)
-    transitivePeerDependencies:
-      - supports-color
 
   '@vitejs/plugin-react@4.7.0(vite@5.4.21(@types/node@24.19.0))':
     dependencies:
@@ -4649,8 +4606,7 @@ snapshots:
 
   undici-types@5.26.5: {}
 
-  undici-types@7.24.6:
-    optional: true
+  undici-types@7.24.6: {}
 
   universalify@0.2.0: {}
 
@@ -4669,10 +4625,6 @@ snapshots:
       querystringify: 2.2.0
       requires-port: 1.0.0
 
-  use-sync-external-store@1.6.0(react@18.3.1):
-    dependencies:
-      react: 18.3.1
-
   v8-to-istanbul@9.3.0:
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
@@ -4680,24 +4632,6 @@ snapshots:
       convert-source-map: 2.0.0
 
   vary@1.1.2: {}
-
-  vite-node@1.6.1(@types/node@18.19.130):
-    dependencies:
-      cac: 6.7.14
-      debug: 4.4.3(supports-color@8.1.1)
-      pathe: 1.1.2
-      picocolors: 1.1.1
-      vite: 5.4.21(@types/node@18.19.130)
-    transitivePeerDependencies:
-      - '@types/node'
-      - less
-      - lightningcss
-      - sass
-      - sass-embedded
-      - stylus
-      - sugarss
-      - supports-color
-      - terser
 
   vite-node@1.6.1(@types/node@24.19.0):
     dependencies:
@@ -4717,15 +4651,6 @@ snapshots:
       - supports-color
       - terser
 
-  vite@5.4.21(@types/node@18.19.130):
-    dependencies:
-      esbuild: 0.21.5
-      postcss: 8.5.15
-      rollup: 4.62.2
-    optionalDependencies:
-      '@types/node': 18.19.130
-      fsevents: 2.3.3
-
   vite@5.4.21(@types/node@24.19.0):
     dependencies:
       esbuild: 0.21.5
@@ -4734,41 +4659,6 @@ snapshots:
     optionalDependencies:
       '@types/node': 24.19.0
       fsevents: 2.3.3
-
-  vitest@1.6.1(@types/node@18.19.130)(jsdom@24.1.3):
-    dependencies:
-      '@vitest/expect': 1.6.1
-      '@vitest/runner': 1.6.1
-      '@vitest/snapshot': 1.6.1
-      '@vitest/spy': 1.6.1
-      '@vitest/utils': 1.6.1
-      acorn-walk: 8.3.5
-      chai: 4.5.0
-      debug: 4.4.3(supports-color@8.1.1)
-      execa: 8.0.1
-      local-pkg: 0.5.1
-      magic-string: 0.30.21
-      pathe: 1.1.2
-      picocolors: 1.1.1
-      std-env: 3.10.0
-      strip-literal: 2.1.1
-      tinybench: 2.9.0
-      tinypool: 0.8.4
-      vite: 5.4.21(@types/node@18.19.130)
-      vite-node: 1.6.1(@types/node@18.19.130)
-      why-is-node-running: 2.3.0
-    optionalDependencies:
-      '@types/node': 18.19.130
-      jsdom: 24.1.3
-    transitivePeerDependencies:
-      - less
-      - lightningcss
-      - sass
-      - sass-embedded
-      - stylus
-      - sugarss
-      - supports-color
-      - terser
 
   vitest@1.6.1(@types/node@24.19.0)(jsdom@24.1.3):
     dependencies:
@@ -4903,10 +4793,3 @@ snapshots:
 
   zod@3.25.76:
     optional: true
-
-  zustand@4.5.7(@types/react@18.3.31)(react@18.3.1):
-    dependencies:
-      use-sync-external-store: 1.6.0(react@18.3.1)
-    optionalDependencies:
-      '@types/react': 18.3.31
-      react: 18.3.1

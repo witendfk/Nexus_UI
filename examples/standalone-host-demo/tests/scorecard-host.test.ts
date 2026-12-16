@@ -128,7 +128,8 @@ describe('S2.6.2.2 中立 scorecard 经实际装配的 HTTP 闭环', () => {
 
     assert.equal(response.status, 200);
     assert.match(text, /已记录：score=42，pinned=true/);
-    assert.doesNotMatch(text, /999/);
+    // 只查伪造值出现的位置：整段流文本里还有随机的 surfaceId/runId，本身就可能含 999。
+    assert.doesNotMatch(text, /score(?:=|":)\s*999\b/);
     // patch 不 create/delete surface。
     assert.doesNotMatch(text, /createSurface/);
     assert.doesNotMatch(text, /deleteSurface/);

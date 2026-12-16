@@ -22,7 +22,8 @@ describe('SDK dist file inventory', () => {
         .filter((path) => /\.tsx?$/.test(path))
         .flatMap((path) => {
           const stem = relative(src, path).replace(/\.tsx?$/, '');
-          return ['.js', '.js.map', '.d.ts', '.d.ts.map'].map((ext) => `${stem}${ext}`);
+          // alpha 不发布 source map（DESIGN D10）：每个源文件只对应 js 与 d.ts。
+          return ['.js', '.d.ts'].map((ext) => `${stem}${ext}`);
         })
         .sort();
       assert.deepEqual(

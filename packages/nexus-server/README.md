@@ -2,6 +2,11 @@
 
 Nexus UI server SDK：Agent 装配、准入 guard、SSE 传输与宿主显式注入契约。它通过 Agent Adapter 接宿主生成源、分发业务 action、校验 A2UI 输出，并通过 SSE 下发消息。参考服务（演示 Catalog、LLM/mock 生成源、本地 Koa 装配）在 [examples/playground-server](../../examples/playground-server/)。
 
+## 安装与依赖
+
+- 运行时依赖是 `@nexus-ui/core` 与 `@koa/router`；`koa` 是可选 peer，只用 `createAgentRuntime` 等传输无关入口的宿主不需要安装 koa。
+- Koa 适配入口（`createAgentRouter`、`sendAgentRun` 等）的类型声明引用 koa 与 `@koa/router` 的类型，`@types/koa` 与 `@types/koa__router` 随本包安装，TypeScript 宿主不必另装；关闭 `skipLibCheck` 的严格工程可直接消费。
+
 ## 源码结构
 
 ```text
@@ -68,6 +73,8 @@ try {
 ```
 
 `events()` 只有一个活动迭代器；提前 `break` 只归还未读缓存以便接续，不取消运行，放弃消费时须 `cancel`/`dispose`。只需最终结果可直接 await `run.result`，调度任务自动校验并提交；不能把原始 source EOF 当作成功。只读同步 `subscribe` 用于观察，异步消费用 `events()`。本地可执行的公开入口夹具见 [public-entry.mjs](test/runtime/fixtures/public-entry.mjs)，使用普通 Node 加载本次 dist，不走源码或 tsx。
+
+自己承载 HTTP（原生 http、Express、Fastify 等）的宿主不必再抄一份 action 信封校验：`parseNexusActionRequest(body)` 与 `createAgentRouter` 的 `/api/a2ui/event` 是同一份解析，返回 `{ message, nexus }` 或 `null`（缺失 nexus、sessionVersion 非 1、多余字段等一律 `null`）。通过后以 `{ ...message.action, ...nexus }` 调用 `runtime.action()`。入队拒绝到 HTTP 状态的映射见 SPEC §5.4：容量 503、访问准入 403、其余 400。可运行的完整样例在仓库根的 `fixtures/sdk-install/src/server/`（原生 http）与同目录的 `koa-app.ts`（Koa）。
 
 ## 最小接入样例
 

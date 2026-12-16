@@ -1,5 +1,5 @@
 /**
- * @nexus-ui/core/state —— 多 Surface 隔离的状态中心（zustand vanilla）。
+ * @nexus-ui/core/state —— 多 Surface 隔离的状态中心。
  *
  * 状态：surfaces / 每 surface 扁平组件表 / 每 surface 数据模型 / 错误。全框架无关。
  * 关键设计：
@@ -7,9 +7,8 @@
  *   - 数据模型两条写入路径：`applyDataModel`（消费 updateDataModel 消息）、
  *     `setDataModelValueAtPath`（two-way binding：输入组件即时写本地模型），
  *     均复用 dataModel 纯函数。
+ *   - store 是包内自带的最小实现（getState / setState / subscribe），core 因此零运行时依赖。
  */
-import { createStore } from 'zustand/vanilla';
-import type { StoreApi } from 'zustand/vanilla';
 import { applyDataModelUpdate, setValueAtPath } from '../dataModel/index.js';
 import type {
   A2UIError,
@@ -51,8 +50,20 @@ export interface CoreState {
   addError(error: A2UIErrorRecord): void;
 }
 
-/** zustand vanilla store 实例类型。 */
-export type CoreStore = StoreApi<CoreState>;
+/**
+ * 内核 store 实例接口。`setState` 接受局部状态或其计算函数并浅合并（`replace` 为 true
+ * 时整体替换）；状态对象每次替换后同步通知订阅者，计算结果与当前状态相同时不通知。
+ */
+export interface CoreStore {
+  getState(): CoreState;
+  setState(
+    next: Partial<CoreState> | CoreState | ((state: CoreState) => Partial<CoreState> | CoreState),
+    replace?: boolean,
+  ): void;
+  subscribe(listener: (state: CoreState, previousState: CoreState) => void): () => void;
+  /** 创建时的初始状态；动作函数引用在后续 setState 中保持不变。 */
+  getInitialState(): CoreState;
+}
 
 /** 错误记录容量上限（环形淘汰最旧）；超出部分仅经 onError 通知，不无界累积。 */
 const MAX_ERRORS = 200;
@@ -66,17 +77,28 @@ function boundError(error: A2UIErrorRecord): A2UIErrorRecord {
 
 /** 创建一个独立的内核 store（每运行时一个，避免状态串味）。 */
 export function createCoreStore(): CoreStore {
-  return createStore<CoreState>()((set) => ({
+  let state: CoreState;
+  const listeners = new Set<(state: CoreState, previousState: CoreState) => void>();
+  const getState = (): CoreState => state;
+  const setState: CoreStore['setState'] = (next, replace) => {
+    const partial = typeof next === 'function' ? next(state) : next;
+    if (Object.is(partial, state)) return;
+    const previousState = state;
+    state = (replace ? partial : { ...state, ...partial }) as CoreState;
+    for (const listener of listeners) listener(state, previousState);
+  };
+
+  state = {
     surfaces: {},
     componentsBySurface: {},
     dataModelBySurface: {},
     errors: [],
 
     createSurface: (surface) =>
-      set((st) => ({ surfaces: { ...st.surfaces, [surface.id]: surface } })),
+      setState((st) => ({ surfaces: { ...st.surfaces, [surface.id]: surface } })),
 
     upsertComponents: (surfaceId, components) =>
-      set((st) => {
+      setState((st) => {
         const existing = st.componentsBySurface[surfaceId] ?? {};
         const next: Record<string, Component> = { ...existing };
         for (const c of components) next[c.id] = c;
@@ -84,7 +106,7 @@ export function createCoreStore(): CoreStore {
       }),
 
     applyDataModel: (payload) =>
-      set((st) => ({
+      setState((st) => ({
         dataModelBySurface: {
           ...st.dataModelBySurface,
           [payload.surfaceId]: applyDataModelUpdate(
@@ -95,7 +117,7 @@ export function createCoreStore(): CoreStore {
       })),
 
     setDataModelValueAtPath: (surfaceId, path, value) =>
-      set((st) => ({
+      setState((st) => ({
         dataModelBySurface: {
           ...st.dataModelBySurface,
           [surfaceId]: setValueAtPath(st.dataModelBySurface[surfaceId], path, value),
@@ -103,7 +125,7 @@ export function createCoreStore(): CoreStore {
       })),
 
     deleteSurface: (surfaceId) =>
-      set((st) => {
+      setState((st) => {
         const surfaces = { ...st.surfaces };
         delete surfaces[surfaceId];
         const componentsBySurface = { ...st.componentsBySurface };
@@ -114,7 +136,7 @@ export function createCoreStore(): CoreStore {
       }),
 
     replaceSurfaceView: (view) =>
-      set((st) => {
+      setState((st) => {
         // runtime 已校验完整视图；包括元数据一并替换。
         const surfaces = {
           ...st.surfaces,
@@ -137,10 +159,23 @@ export function createCoreStore(): CoreStore {
       }),
 
     addError: (error) =>
-      set((st) => {
+      setState((st) => {
         const next = [...st.errors, boundError(error)];
         if (next.length > MAX_ERRORS) next.splice(0, next.length - MAX_ERRORS);
         return { errors: next };
       }),
-  }));
+  };
+  const initialState = state;
+
+  return {
+    getState,
+    setState,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getInitialState: () => initialState,
+  };
 }
