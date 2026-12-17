@@ -10,7 +10,9 @@ export interface NexusRunDiagnostic {
     | 'commit-identity'
     | 'ledger-complete'
     | 'ledger-begin'
-    | 'run-dispose';
+    | 'run-dispose'
+    /** 发送层的流报出连接层错误（EPIPE 除外）；运行终态另由句柄记录。 */
+    | 'sse-output';
   readonly message: string;
 }
 

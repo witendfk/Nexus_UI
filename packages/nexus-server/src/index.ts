@@ -135,6 +135,12 @@ export type {
   AgentOnboardingBoundaryCode,
   AgentOnboardingCheckId,
 } from './api/agent-onboarding.js';
-export { sendAgentRun } from './api/send-messages.js';
+// 不依赖 Koa 的 HTTP 入口：generate / action 处理器、原生 http 发送层、请求体读取。
+// 与 Koa 路由共用同一份请求语义与 SSE 治理，宿主自选框架。
+export { createAgentHttpHandlers } from './api/http-handlers.js';
+export type { AgentHttpHandlerOptions, AgentHttpHandlers } from './api/http-handlers.js';
+export { readJsonBody, DEFAULT_BODY_TIMEOUT_MS, DEFAULT_MAX_BODY_SIZE } from './api/request.js';
+export type { JsonBodyOptions } from './api/request.js';
+export { sendAgentRun, sendAgentRunHttp, sseOptionsFromBudgets } from './api/send-messages.js';
 export type { SendMessagesResult, SendAgentRunOptions } from './api/send-messages.js';
 export { NEXUS_RUN_ID_HEADER } from './transport/sse.js';

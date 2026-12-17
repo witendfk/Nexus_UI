@@ -6,13 +6,14 @@ Nexus UI server SDK：Agent 装配、准入 guard、SSE 传输与宿主显式注
 
 - 运行时依赖是 `@nexus-ui/core` 与 `@koa/router`；`koa` 是可选 peer，只用 `createAgentRuntime` 等传输无关入口的宿主不需要安装 koa。
 - Koa 适配入口（`createAgentRouter`、`sendAgentRun` 等）的类型声明引用 koa 与 `@koa/router` 的类型，`@types/koa` 与 `@types/koa__router` 随本包安装，TypeScript 宿主不必另装；关闭 `skipLibCheck` 的严格工程可直接消费。
+- 不依赖 Koa 的入口（`createAgentHttpHandlers`、`sendAgentRunHttp`、`readJsonBody`）的类型声明引用 `node:http` 的 `IncomingMessage`/`ServerResponse`。Node 是运行前提，它的类型 `@types/node` 由宿主自备。
 
 ## 源码结构
 
 ```text
 src/
   index.ts          服务组合根：宿主装配 API（不启动 listener、不读取项目环境）
-  api/              请求解析、client action 解析、路由与 SSE 响应流
+  api/              请求体读取、action 信封解析、generate/action 请求语义、Koa 路由与不依赖 Koa 的 HTTP 处理器、SSE 响应流
   agent/            Agent Adapter、guard、catalog contract、RPC helper、history/run 实现、policy 类型
   runtime/          单一调度、运行句柄、候选校验、提交确认、预算与取消收敛
   transport/        SSE event 序列化与响应头
@@ -74,7 +75,34 @@ try {
 
 `events()` 只有一个活动迭代器；提前 `break` 只归还未读缓存以便接续，不取消运行，放弃消费时须 `cancel`/`dispose`。只需最终结果可直接 await `run.result`，调度任务自动校验并提交；不能把原始 source EOF 当作成功。只读同步 `subscribe` 用于观察，异步消费用 `events()`。本地可执行的公开入口夹具见 [public-entry.mjs](test/runtime/fixtures/public-entry.mjs)，使用普通 Node 加载本次 dist，不走源码或 tsx。
 
-自己承载 HTTP（原生 http、Express、Fastify 等）的宿主不必再抄一份 action 信封校验：`parseNexusActionRequest(body)` 与 `createAgentRouter` 的 `/api/a2ui/event` 是同一份解析，返回 `{ message, nexus }` 或 `null`（缺失 nexus、sessionVersion 非 1、多余字段等一律 `null`）。通过后以 `{ ...message.action, ...nexus }` 调用 `runtime.action()`。入队拒绝到 HTTP 状态的映射见 SPEC §5.4：容量 503、访问准入 403、其余 400。可运行的完整样例在仓库根的 `fixtures/sdk-install/src/server/`（原生 http）与同目录的 `koa-app.ts`（Koa）。
+## 不依赖 Koa 的 HTTP 入口
+
+自己承载 HTTP（原生 http、Express、Fastify 等）的宿主用 `createAgentHttpHandlers({ runtime })` 接运行接口，不必自己读请求体、校验请求形状、映射拒绝状态码或拼 SSE：处理器与 `createAgentRouter` 的 `/api/a2ui/generate`、`/api/a2ui/event` 共用同一份实现，状态码、拒绝文案、请求体上限与超时、SSE 背压与慢消费期限、断连即取消都一致。
+
+```ts
+import { createServer } from 'node:http';
+import { createAgentHttpHandlers, createAgentRuntime } from '@nexus-ui/server';
+
+const runtime = createAgentRuntime({ registry, access, actionHandlers, createGenerationSource });
+const handlers = createAgentHttpHandlers({ runtime });
+
+const server = createServer((req, res) => {
+  const { pathname } = new URL(req.url ?? '/', 'http://localhost');
+  // 路径、方法与鉴权归宿主；请求语义与 SSE 治理在处理器里。
+  const work =
+    pathname === '/api/a2ui/generate' ? handlers.generate(req, res)
+    : pathname === '/api/a2ui/event' ? handlers.action(req, res)
+    : Promise.resolve();
+  // 处理器只在占用响应之前 reject：宿主回自己的 5xx 即可。
+  work.catch((error) => { log(error); if (!res.headersSent) res.writeHead(500); res.end(); });
+});
+```
+
+- 处理器在响应被拒绝（JSON）或被占用（SSE，`X-Nexus-Run-Id` 已到达连接）后落定；之后的流式发送在后台继续，慢消费、断连与清理由 SDK 收尾。
+- 宿主 access 钩子收到的 `context` 是 `{ req, res }`（Koa 路由给的是 Koa Context），身份由宿主自己从头里取。
+- SSE 预算取自 runtime 装配的 `budgets`；可选项 `maxRequestBodyBytes`、`requestBodyTimeoutMs`、`streamDelayMs` 与 router options 同名同义。
+- 只需要发送层时用 `sendAgentRunHttp(req, res, run, options)`，契约同 `sendAgentRun`，SSE 预算经 `sseOptionsFromBudgets(budgets)` 取得；只需要 action 信封解析时用 `parseNexusActionRequest(body)`（返回 `{ message, nexus }` 或 `null`）；宿主自己的其他 JSON 接口可用 `readJsonBody(req, { maxBodySize, timeoutMs })` 取得同一套上限与超时。
+- 处理器自己读请求体：这两个接口上不要再挂读体的中间件。2026-12-17 在仓外实测（Node 24.16、Express 5.3、Fastify 5.12）：Express 把 `req`/`res` 直接传入即可，但全局挂了 `express.json()` 之后 SDK 读到的是空流，请求按“缺 catalogId”被 400 拒绝；Fastify 传 `request.raw`/`reply.raw`，并先为 `application/json` 注册原样返回 payload 的 content-type parser——默认解析器会把请求体读走（同样 400），直接撤掉解析器则由 Fastify 回 415。实测两种框架下合法请求都收到完整 SSE 与 `done`，不合法请求回 400。
 
 ## 最小接入样例
 

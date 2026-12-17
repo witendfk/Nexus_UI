@@ -24,7 +24,7 @@ import {
 } from '../runtime/budgets.js';
 import type { AgentRuntimeBudgets, SseAdapterBudgets } from '../runtime/budgets.js';
 import { RunTaskError } from '../runtime/run-handle.js';
-import { formatSseEvent, prepareSseResponse } from '../transport/sse.js';
+import { formatSseEvent, prepareSseResponse, sseResponseHeaders } from '../transport/sse.js';
 import type { PrepareSseResponseOptions } from '../transport/sse.js';
 
 export interface SendMessagesResult {
@@ -112,6 +112,42 @@ export function claimSseResponse(ctx: Koa.Context, options?: ClaimSseOptions): P
   stream.on('error', (error: NodeJS.ErrnoException) => {
     if (error.code === 'EPIPE') return;
     ctx.onerror?.(error);
+  });
+  return stream;
+}
+
+/**
+ * 原生 http 版的响应占用（`sendAgentRunHttp` 与 HTTP 处理器共用），时序与 Koa 版
+ * 一致：状态与全部响应头（含运行标识头）先于任何字节到达连接，随后交给 pipe。
+ * Koa 把 `ctx.set` 的头推迟到 `respond()` 统一写出，原生响应没有这一步，所以这里
+ * 直接 `writeHead`——响应头已发出或连接已关闭时它同步抛错，响应不被占用。
+ * 头发出之后的失败撤不回占用：断开连接，不让客户端等一个再无下文的流。
+ */
+export function claimSseResponseHttp(
+  res: ServerResponse,
+  options: ClaimSseOptions,
+  report: (error: Error) => void,
+): PassThrough {
+  const headers = sseResponseHeaders(options);
+  const stream = createSseStream(options);
+  // 逐个 setHeader 再 writeHead：占用之后宿主仍能经 res.getHeader() 读到这批头
+  //（writeHead 直接带对象时 Node 不保留它们）。
+  for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
+  res.writeHead(200);
+  try {
+    res.flushHeaders?.();
+    stream.pipe(res);
+  } catch (error) {
+    stream.unpipe(res);
+    stream.destroy();
+    res.destroy();
+    throw error;
+  }
+  // 原生响应没有 Koa 的 onerror：发送层的 error 事件经诊断回调报告，不留给进程
+  // 当未处理异常；发送层总会结束这个流，响应照常关闭。
+  stream.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code === 'EPIPE') return;
+    report(error);
   });
   return stream;
 }
@@ -244,7 +280,7 @@ export interface SendAgentRunOptions {
   dispose?: () => void;
 }
 
-/** 由 runtime 预算解析发送层 SSE 选项（路由装配使用）。 */
+/** 由 runtime 预算解析发送层 SSE 选项（Koa 路由与 HTTP 处理器的装配都用它）。 */
 export function sseOptionsFromBudgets(budgets?: AgentRuntimeBudgets): SseAdapterBudgets {
   const resolved = resolveSseBudgets(budgets);
   return {
@@ -270,7 +306,8 @@ interface SessionEventSource {
 }
 
 /**
- * 发送层用到的连接面。断连唤醒与取消只依赖 req/res 的事件，不依赖 Koa Context。
+ * 发送层用到的连接面：Koa 的 `ctx.req`/`ctx.res` 与 Node 原生的请求/响应对象是
+ * 同一组类型。断连唤醒与取消只依赖 req/res 的事件，不依赖 Koa Context。
  */
 export interface SendConnection {
   /** Koa 测试替身的 Context 可不带 req；断连仍有 res.close 兜底。 */
@@ -278,20 +315,28 @@ export interface SendConnection {
   res: ServerResponse;
 }
 
-/** 发送入口可占用的 HTTP 连接：路由提供自己的占用实现。 */
+/** 发送入口可占用的 HTTP 连接：Koa 路由与原生 http 处理器各提供自己的占用实现。 */
 export interface SendExchange extends SendConnection {
-  /** 同步占用 SSE 响应并返回写出流。 */
-  claim(options: PrepareSseResponseOptions & { highWaterMark?: number }): PassThrough;
+  /**
+   * 同步占用 SSE 响应并返回写出流。`report` 接收发送层 error 事件里除 EPIPE 外的
+   * 连接层错误（EPIPE 是客户端先断开，属正常收尾）。
+   */
+  claim(
+    options: PrepareSseResponseOptions & { highWaterMark?: number },
+    report: (error: Error) => void,
+  ): PassThrough;
 }
 
 /**
- * `sendAgentRun` 与 HTTP 处理器共用的发送主体（DESIGN D3）：
+ * 两个公开入口（Koa 的 `sendAgentRun`、原生 http 的 `sendAgentRunHttp`）与 HTTP
+ * 处理器共用的发送主体，契约相同（DESIGN D3）：
  * - 同步段：预算/参数校验、运行所有者校验、响应占用；任一失败都在占用前同步
  *   抛出，并按既有顺序收敛运行与 `dispose`；
  * - 占用成功后返回的 Promise 在终态事件写出后落定，之后不再 reject。
- * `claim` 是调用方自己的响应占用。
+ * `entry` 只用于报错文案指出是哪个入口；`claim` 是各传输自己的响应占用。
  */
 function sendRun(
+  entry: 'sendAgentRun' | 'sendAgentRunHttp',
   run: AgentRun | RuntimeRunHandle,
   options: SendAgentRunOptions,
   claim: SendExchange['claim'],
@@ -317,19 +362,29 @@ function sendRun(
     throw error;
   }
   const claimOptions = { highWaterMark: options.sse?.highWaterMarkBytes };
+  const reporterFor =
+    (source: { readonly runId: string; readonly surfaceId: string }) =>
+    (error: Error): void => {
+      reportRunDiagnostic(options.onRunDiagnostic, {
+        runId: source.runId,
+        surfaceId: source.surfaceId,
+        stage: 'sse-output',
+        message: error.message,
+      });
+    };
   // Identity/owner/capacity validation stays synchronous: callers may rely on
   // a throw before any response claim (S2 contract kept).
   if (run instanceof RuntimeRunHandle) {
     if (options.manager && options.manager !== run.manager) {
       options.dispose?.();
-      throw new Error('sendAgentRun manager 必须与 adapter 的 runManager 所有者一致');
+      throw new Error(`${entry} manager 必须与 adapter 的 runManager 所有者一致`);
     }
     // S2 同步占用契约（DESIGN D3）：claim 留在本同步段，占用失败同步抛给
     // 调用方；容量预留已在入队时完成。占用失败同时收敛运行记录（排队 → canceled；
     // 已开跑 → abort 后由任务侧收敛，确认提交仍胜出）。
     let stream: PassThrough;
     try {
-      stream = claim({ ...claimOptions, runId: run.runId });
+      stream = claim({ ...claimOptions, runId: run.runId }, reporterFor(run));
     } catch (error) {
       run.cancel();
       options.dispose?.();
@@ -348,7 +403,7 @@ function sendRun(
   }
   let stream: PassThrough;
   try {
-    stream = claim({ ...claimOptions, runId: handle.runId });
+    stream = claim({ ...claimOptions, runId: handle.runId }, reporterFor(handle));
   } catch (error) {
     handle.cancel();
     options.dispose?.();
@@ -377,19 +432,48 @@ export function sendAgentRun(
   run: AgentRun | RuntimeRunHandle,
   options: SendAgentRunOptions = {},
 ): Promise<SendMessagesResult> {
-  return sendRun(run, options, (claimOptions) => claimSseResponse(ctx, claimOptions), {
-    req: ctx.req,
-    res: ctx.res,
-  });
+  return sendRun(
+    'sendAgentRun',
+    run,
+    options,
+    (claimOptions) => claimSseResponse(ctx, claimOptions),
+    { req: ctx.req, res: ctx.res },
+  );
 }
 
-/** Koa 路由经连接面发送：响应怎么占用由 `exchange.claim` 决定。 */
+/**
+ * `sendAgentRun` 的原生 http 版：不依赖 Koa，接 Node 自带的
+ * `IncomingMessage`/`ServerResponse`（Express 的 `req`/`res`、Fastify 的
+ * `request.raw`/`reply.raw` 同样可用）。治理与 Koa 版是同一份实现——背压闸门、慢消费
+ * 与最终响应期限、断连即取消、终态后 dispose；帧格式相同，`@nexus-ui/client` 的
+ * 默认 transport 可直接消费。
+ *
+ * 契约同 `sendAgentRun`：调用时同步占用响应（状态 200、SSE 头与
+ * `X-Nexus-Run-Id` 在函数返回前到达连接），占用失败同步抛出；占用成功后返回的
+ * Promise 在终态事件写出后落定，不再 reject。
+ */
+export function sendAgentRunHttp(
+  req: IncomingMessage,
+  res: ServerResponse,
+  run: AgentRun | RuntimeRunHandle,
+  options: SendAgentRunOptions = {},
+): Promise<SendMessagesResult> {
+  return sendRun(
+    'sendAgentRunHttp',
+    run,
+    options,
+    (claimOptions, report) => claimSseResponseHttp(res, claimOptions, report),
+    { req, res },
+  );
+}
+
+/** HTTP 处理器与 Koa 路由经同一连接面发送：响应怎么占用由 `exchange.claim` 决定。 */
 export function sendAgentRunVia(
   exchange: SendExchange,
   run: AgentRun | RuntimeRunHandle,
   options: SendAgentRunOptions,
 ): Promise<SendMessagesResult> {
-  return sendRun(run, options, exchange.claim, exchange);
+  return sendRun('sendAgentRun', run, options, exchange.claim, exchange);
 }
 
 async function sendScheduledRun(
