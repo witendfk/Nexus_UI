@@ -16,6 +16,8 @@ Nexus core/React/参考 server、独立宿主 Demo 已证明生成 → guard →
 
 **S5 已完成阶段验收（2026-12-16）**：四包定为原生 ESM 产物（Node 24、不发布 source map、core 零运行时依赖）；仓外项目经本地 tarball 安装，并通过 PRD §5.1 用例、九类证伪清单、失败语义、业务中立与 Koa/非 Koa 路径对测；浏览器关键路径在最终产物上复跑。全新克隆上 install、build、typecheck、lint、test（1272 项）、format、产物检查全 exit 0，根 test 连续 3 次通过，远端 CI 为 success。首发支持子集与限制见下节，证据与边界见 [S5 验收报告](docs/tasks/S5-ACCEPTANCE.md)。
 
+**S6.1（2026-12-17）**：不依赖 Koa 的 HTTP 入口。`createAgentHttpHandlers` 让原生 http、Express、Fastify 等宿主拿到与 Koa 路由同一份请求语义与 SSE 治理——此前这类宿主只能自己写，S5 的对测量到同一个慢客户端在 Koa 路径上运行失败且不提交、在原生宿主上却照常提交。现在两条路径结论相同：server 包 467 项、仓外安装夹具 41 项通过。
+
 ## 首发支持子集与限制
 
 以下是 alpha 声明支持的范围；契约细节见 [SPEC §1](docs/SPEC.md)。
@@ -26,7 +28,7 @@ Nexus core/React/参考 server、独立宿主 Demo 已证明生成 → guard →
 | 组件 | 17 个标准组件：Text、Image、Icon、Row、Column、List、Card、Tabs、Divider、Button、TextField、CheckBox、ChoicePicker、DateTimeInput、Slider、Video、AudioPlayer；宿主可声明自有组件 | 官方 18 个里的 Modal；List 的 ChildList 模板；`theme` 只保存，标准组件不消费 |
 | 表达与校验 | `checks` 子集 required、regex、length、numeric、email（默认只为 TextField、Slider、Button 启用） | 任意 FunctionCall、组合 checks |
 | 运行环境 | Node 24+、pnpm 9+；仅 ESM（`.js` 与 `.d.ts`）；React 与 React DOM 18+；fetch/SSE 传输 | CJS、UMD、IIFE；source map；WebSocket、A2A、MCP 传输 |
-| 服务端接入 | Koa 路由（`koa` 为可选 peer）与非 Koa 的原生 http 宿主 | 业务权限、业务事务与副作用，由宿主负责 |
+| 服务端接入 | Koa 路由（`koa` 为可选 peer）；不依赖 Koa 的 HTTP 处理器与发送层（原生 http、Express、Fastify） | 业务权限、业务事务与副作用，由宿主负责；查询类路由只有 Koa 版 |
 
 与官方一致性套件有差距：对官方 `conformance/core` 里适用于 v0.9 的校验与消息处理用例，core 的等价率是 19/78（2026-12-16）。主要差距是组件结构校验（循环引用、悬空引用、孤儿组件、缺 root 都不拒绝）、对外错误消息的形状与错误码、FunctionCall 与 ChildList 模板等能力。渲染树构建有节点数与深度上限，结构问题不会耗尽资源；Nexus 不宣称官方 Basic Catalog 兼容。
 

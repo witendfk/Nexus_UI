@@ -19,6 +19,9 @@
 - `@nexus-ui/client`：框架无关的会话控制器，负责候选/提交/草稿隔离、固定提交、失同步与恢复、可替换的 fetch/SSE 传输。
 - `@nexus-ui/react`：`A2UISurface`（独立订阅一个 surface）与 `A2UIPreview`（只读候选展示）。
 - `@nexus-ui/server`：根入口导出 `parseNexusActionRequest`，非 Koa 的 HTTP 宿主用它解析 action 信封，与 Koa 路由共用同一份校验。
+- `@nexus-ui/server`：根入口导出 `createAgentHttpHandlers`——不依赖 Koa 的 generate / action HTTP 处理器，接 Node 原生的 `IncomingMessage`/`ServerResponse`（Express、Fastify 暴露的也是这两个对象）。它与 Koa 路由共用同一份请求语义与 SSE 治理：请求体上限与超时、拒绝文案与状态码、背压、慢消费期限、断连即取消。
+- `@nexus-ui/server`：根入口导出 `sendAgentRunHttp`（`sendAgentRun` 的原生 http 版，契约相同）、`sseOptionsFromBudgets`，以及 `readJsonBody` 与 `DEFAULT_MAX_BODY_SIZE`、`DEFAULT_BODY_TIMEOUT_MS`。
+- `@nexus-ui/server`：诊断回调 `onRunDiagnostic` 的 stage 新增 `sse-output`（原生 http 发送层的连接层错误，EPIPE 除外）。
 
 ### Changed
 
@@ -27,6 +30,7 @@
 - **React API 2**：`A2UIProvider` 不再隐式输出界面；动作出口由 `actionsEnabled` 统一门控。
 - **依赖**：`@nexus-ui/core` 零运行时依赖，`state` 模块改为包内最小 store（移除 `zustand`）。`@nexus-ui/server` 的 `koa` 改为可选 peer，移除 `@koa/cors`；`@types/koa` 与 `@types/koa__router` 归入 `dependencies`，关闭 `skipLibCheck` 的宿主可以直接引用 server。
 - **样式**：`injectNexusStyle()` 改为显式调用。
+- `@nexus-ui/server`：Koa 路由的 generate/action 改为与原生 http 处理器共用同一份实现（请求语义在 `api/run-request.ts`，发送在 `api/send-messages.ts`）。行为不变：同一组请求的状态码、拒绝响应体与 SSE 帧经对测逐字相同。
 
 ### Fixed
 

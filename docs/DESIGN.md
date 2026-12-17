@@ -19,6 +19,7 @@
 | D11  | 保留段、媒体 URL 与正则求值的统一安全口径       | 已决策，S1 已实施（core/react）         |
 | D12  | 按职责分包，通过层内高层 API 聚合接入能力       | 已决策，暂不新增总门面包                |
 | D13  | 骨架样式的透明度淡入、减少动效与零特指度          | 已决策并实施（S5.5，2026-12-16）          |
+| D14  | 请求语义与发送层单一来源，HTTP 入口不绑定 Koa     | 已决策并实施（S6.1，2026-12-17）          |
 
 ## D1. 分层准入
 
@@ -38,9 +39,9 @@
 
 **已有证据**：2026-10-15 修复 `105ee34`，`sendAgentRun` 调用时同步 `ctx.respond = false`、`flushHeaders`、`pipe`，让排队 run 不回落 404，宿主 `void`/`await` 均保持流式下发。
 
-**限定范围**：这是 Koa 适配器的实现决策。运行模块负责调度、准入、提交、取消与释放；Koa 适配器负责响应占用、序列化、背压和连接生命周期。运行模块不接受 Koa Context，不用 `streamClaimed` 一类由 HTTP 层回写的标志决定锁所有权。
+**限定范围**：这是 HTTP 适配器的实现决策。运行模块负责调度、准入、提交、取消与释放；HTTP 适配器负责响应占用、序列化、背压和连接生命周期（Koa 适配器与原生 http 处理器共用同一段发送代码，见 D14）。运行模块不接受 Koa Context，不用 `streamClaimed` 一类由 HTTP 层回写的标志决定锁所有权。
 
-**代价与回归要求**：保留两种调用写法、排队响应和错误转发反例；移出参考服务时不得破坏已有时序。SDK 通用契约不要求其他框架复制 Koa socket 操作。
+**代价与回归要求**：保留两种调用写法、排队响应和错误转发反例；移出参考服务时不得破坏已有时序。SDK 通用契约不要求其他框架复制 socket 操作；不依赖 Koa 的宿主直接用 D14 的处理器或发送入口。
 
 ## D4. SDK 默认行为保持业务中立
 
@@ -186,3 +187,19 @@ client 只在明确成功终态且本地校验通过后开放当前 revision 的
 **修复前的实际问题**（Chrome 158 加载构建产物实测）：`prefers-reduced-motion: reduce` 下淡入照常播放；写在 SDK 注入之前的宿主规则 `.spinner { animation: spin 1s linear infinite }` 被 `.nexus-surface *` 整条覆盖，spinner 实际跑的是 `nexusFadeIn`。同特指度时后声明者胜，骨架样式因此会顶掉宿主放在 surface 里的加载、进度类动画。
 
 **代价**：`reduce` 下 SDK 只关闭自己的淡入，不替宿主关闭它自己的动画，那部分由宿主处理。不支持 `:where()` 的浏览器丢弃整条规则，表现为没有淡入、内容照常显示。淡入范围没有改，仍是新挂载的节点各播一次。没有像 AGenUI 那样提供 surface 级的动画开关：不注入即没有动效，宿主也可以用自己的 CSS 覆盖。
+
+## D14. 请求语义与发送层的单一来源，HTTP 入口不绑定 Koa
+
+**选择**：generate/action 的请求语义（读请求体、请求形状与拒绝文案、入队拒绝的状态码映射、断连监听）和 Session→SSE 发送（响应占用、序列化、背压闸门、慢消费与最终响应期限、断连取消）各只有一份实现。`createAgentRouter`（Koa）与 `createAgentHttpHandlers`（Node 原生 `IncomingMessage`/`ServerResponse`）是这份实现的两种连接面，差别只在怎么写 JSON 响应、怎么占用响应、交给宿主 access 钩子的上下文是什么。发送层同理：`sendAgentRun`（Koa）与 `sendAgentRunHttp`（原生）共用一个主体。公开类型直接用 `node:http` 的 `IncomingMessage`/`ServerResponse`，不为它们另造结构化接口——Node 是运行前提，`@types/node` 由宿主自备。
+
+**依据**：
+
+- S5.4 的仓外对测（2026-12-16）量到了不这样做的代价：原生 http 宿主手抄了一份请求体校验、拒绝状态码映射和 SSE 写出，抄漏了背压——同一个慢客户端在 Koa 路径上运行失败且不提交，在原生宿主上 3.2 MB 被无界缓冲并照常提交（[S5 验收报告](tasks/S5-ACCEPTANCE.md) §7）。主产物是服务端的一致性与资源治理层；治理只在一种宿主上生效，等于对另一半宿主没有这个产物。
+- 一致性不能靠宿主自觉对齐。S5.4 的对测证明两条路径逐项相同，但那只约束夹具，真实宿主没有这组测试；两份实现并成一份，才没有抄错的可能。
+- 用 Node 的真实类型，而不是结构化接口。发送层把流 `pipe` 进响应，需要的就是 Node 的可写响应；Express 的 `req`/`res`、Fastify 的 `request.raw`/`reply.raw` 都是这两个对象（2026-12-17 在仓外用 Express 5.3、Fastify 5.12 实跑确认）。结构化接口能让 `.d.ts` 不依赖 `@types/node`，代价是把“必须是 Node 响应”这个前提从类型里挪进文档。
+
+**实施（S6.1，2026-12-17）**：`api/run-request.ts` 持有请求语义，Koa 路由的两个运行路由改为调用它；`api/send-messages.ts` 的发送主体抽成与传输无关的函数，两个入口只差响应占用。仓外夹具的原生 http 服务改用处理器，删掉了自己写的读体、校验与 SSE 循环。
+
+**证据**：server 包 467 项通过，其中新增 18 项——原生发送入口的同步占用、慢消费、断连、占用失败；Koa 路由与处理器在同一组请求上的状态码与拒绝响应体逐字相同，SSE 帧形状相同；真实 socket 上同一个停读的客户端让两条路径的运行都以 `AGENT_STREAM_ERROR` 失败且不提交，持续读取的对照完整提交。证伪：把发送层的背压闸门关掉后，两条慢消费用例都翻掉。仓外安装夹具 41 项通过（`pnpm fixture:install` exit 0）。
+
+**代价**：公开面多了四个函数（`createAgentHttpHandlers`、`sendAgentRunHttp`、`sseOptionsFromBudgets`、`readJsonBody`）。处理器只覆盖 generate/action 两个运行接口，查询类路由仍只有 Koa 版。处理器自己读请求体，宿主在这两个接口上不能再挂读体中间件——实测 Express 全局挂 `express.json()` 与 Fastify 的默认 JSON 解析器都会让 SDK 读到空流，请求按缺 `catalogId` 被拒绝；Fastify 需要先注册原样返回 payload 的 content-type parser。没有为别的框架预建适配器：新框架只要拿到 Node 的请求与响应对象就能接。

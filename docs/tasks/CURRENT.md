@@ -1,6 +1,6 @@
 # CURRENT — 唯一任务与进度源
 
-更新：2026-12-16。需求、契约、结构、决策分别见 [PRD](../PRD.md)、[SPEC](../SPEC.md)、[ARCHITECTURE](../ARCHITECTURE.md)、[DESIGN](../DESIGN.md)。本文件保留当前状态、阶段摘要与未解决事项；完成的拆分和整改过程从 Git 历史追溯，最终证据在阶段报告维护。
+更新：2026-12-17。需求、契约、结构、决策分别见 [PRD](../PRD.md)、[SPEC](../SPEC.md)、[ARCHITECTURE](../ARCHITECTURE.md)、[DESIGN](../DESIGN.md)。本文件保留当前状态、阶段摘要与未解决事项；完成的拆分和整改过程从 Git 历史追溯，最终证据在阶段报告维护。
 
 ## 当前结论
 
@@ -8,7 +8,7 @@
 
 **落地产物定位（2026-12-16 用户确认）：主产物是服务端的一致性与资源治理层。** 即提交基准、防重放、提交事实三态、运行治理（排队、预算、背压、取消）与恢复；`@nexus-ui/client` 的 Session 与 `@nexus-ui/react` 是把这层契约端到端跑通的参考消费端。界面渲染、主题与动效不与官方实现及高德 AGenUI 竞争。主线转为先与官方协议对齐，依据与数字见 [S5 验收报告](S5-ACCEPTANCE.md) §5。
 
-**当前节点：S5 已完成阶段验收（2026-12-16），尚未发布。** 四包定为原生 ESM 产物，在仓库之外经本地 tarball 安装并通过 PRD §5.1 用例，全新克隆的完整门禁与远端 CI 通过。alpha 就绪，范围以声明为限；首发支持子集与限制见 [README](../../README.md)，证据见 [S5 验收报告](S5-ACCEPTANCE.md)。四个包仍是 private 0.1.0：core API 1、React API 2、Catalog Contract 2、Session 1。按 DESIGN D12 保持职责分包，通过层内高层 API 简化接入，不新增总门面包。
+**当前节点：S5 已完成阶段验收（2026-12-16），S6 发布前收口进行中，尚未发布。** 四包定为原生 ESM 产物，在仓库之外经本地 tarball 安装并通过 PRD §5.1 用例，全新克隆的完整门禁与远端 CI 通过。alpha 就绪，范围以声明为限；首发支持子集与限制见 [README](../../README.md)，证据见 [S5 验收报告](S5-ACCEPTANCE.md)。四个包仍是 private 0.1.0：core API 1、React API 2、Catalog Contract 2、Session 1。按 DESIGN D12 保持职责分包，通过层内高层 API 简化接入，不新增总门面包。
 
 ## 阶段与依赖
 
@@ -20,6 +20,7 @@
 | S3 通用 server runtime | 已验收 | 2026-10-28，随 `021f27f` 推送；唯一调度、Session/提交三态、访问准入、预算/背压与 Koa/RPC 薄适配；见 [S3-ACCEPTANCE](S3-ACCEPTANCE.md) |
 | S4 client 与可嵌入 React | 已验收 | 2026-10-30；core 直调用边界、候选/提交/草稿、恢复、Provider/Surface、消费迁移与真实浏览器；见 [S4-ACCEPTANCE](S4-ACCEPTANCE.md) |
 | S5 独立契约验收与发行 | 已验收 | 2026-12-16；证据基线 `6ffb7f3`，报告、变更日志与发行元数据随后提交；见 [S5-ACCEPTANCE](S5-ACCEPTANCE.md) |
+| S6 发布前收口 | 进行中 | 2026-12-17 起；S6.1 已实施并验证（见下） |
 
 S1–S4 的测试总数与门禁为历史证据，以各阶段报告为准；不能替代当前产物验证。各切片同步消费方和迁移说明，不长期维护两套通用解释器。
 
@@ -48,16 +49,23 @@ S1–S4 的测试总数与门禁为历史证据，以各阶段报告为准；不
 
 对官方 `conformance/core` 中适用于 v0.9 的校验与消息处理用例，core 的等价率是 19/78（2026-12-16）。差距的构成、官方一致性套件的判卷方法与未判卷范围见 [S5 验收报告](S5-ACCEPTANCE.md) §5。
 
+## S6 — 进行中
+
+| 单元 | 交付 | 证据 |
+| --- | --- | --- |
+| S6.1 非 Koa HTTP 入口 | generate/action 的请求语义（读体、形状校验、入队拒绝映射）与 Session→SSE 发送各收敛为一份实现；新增 `createAgentHttpHandlers`、`sendAgentRunHttp`，公开 `readJsonBody`、`sseOptionsFromBudgets`；Koa 路由改用同一份；仓外夹具的原生 http 服务改用处理器（DESIGN D14） | server 467 项（新增 18 项：原生发送入口 8、Koa 路由与处理器对测 10，真实 socket 上同一慢客户端在两条路径上同为 `AGENT_STREAM_ERROR` 且不提交）；证伪：关掉背压闸门后两条慢消费用例翻掉；`pnpm fixture:install` exit 0，夹具用例 41 项（新增 2 条慢消费对测）；Express 5.3 与 Fastify 5.12 仓外实跑（server README） |
+
 ## 未解决事项与待定
 
 **待仓库所有者决定：**
 
 - 许可类型。仓库与四包已按 Apache-2.0 落地（与官方 a2ui、高德 AGenUI 一致），待确认；改用其它许可只需替换 `LICENSE` 与五个 manifest 的 `license` 字段，`pnpm release:check` 会核对包内许可全文与仓库根一致。
 - 是否公开 alpha，含翻转四包的 `private`、定版本号与 publish。公开发布不属于实施步骤。
-- S5.4 对测发现的处置：是否提供不依赖 Koa 的 SSE 发送器（慢消费保护与背压）、是否公开请求体读取、会话是否需要「忘记 surface」的入口、done 丢失后的恢复是否由服务端提供完整视图。
-- 与官方协议对齐的节点拆分。建议先做组件结构校验（19 例是同一类活），其后是对外错误消息的形状，再是 FunctionCall 与 ChildList 模板等能力。
+- S6 余下单元：与官方协议对齐的节点拆分。建议先做组件结构校验（19 例是同一类活），其后是对外错误消息的形状，再是 FunctionCall 与 ChildList 模板等能力。
 
-**已知限制与未解决事项**（详见 [S5 验收报告](S5-ACCEPTANCE.md) §7）：官方一致性 19/78；SSE 慢消费保护只在 Koa 发送层；非 Koa 宿主的恢复缺完整视图来源；根测试有两处未定位根因的偶发；浏览器只在 Chromium 152 上验收，Firefox、Safari、移动端与屏幕阅读器未验证；`data_model`、`actions` 等官方套件未判卷；S5 没有做独立的代码评审。
+**S5.4 对测发现的处置：** 不依赖 Koa 的 SSE 发送器（慢消费保护与背压）与请求体读取已在 S6.1 落地。未排期的两项：会话「忘记 surface」的入口；done 丢失后的恢复由服务端提供完整视图（需要查询类路由有不依赖 Koa 的版本）。
+
+**已知限制与未解决事项**（详见 [S5 验收报告](S5-ACCEPTANCE.md) §7）：官方一致性 19/78；查询类路由（按 run 查询、surface-state、catalog-contract 等）只有 Koa 版，不依赖 Koa 的处理器只覆盖 generate/action；非 Koa 宿主的恢复缺完整视图来源；处理器自己读请求体，宿主不能在这两个接口上挂读体中间件（Express 的 `express.json()`、Fastify 的默认 JSON 解析器）；根测试有两处未定位根因的偶发；浏览器只在 Chromium 152 上验收，Firefox、Safari、移动端与屏幕阅读器未验证；`data_model`、`actions` 等官方套件未判卷；S5 没有做独立的代码评审。
 
 **暂缓项：**
 

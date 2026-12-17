@@ -68,7 +68,7 @@ CatalogDefinition 已切换为 v2 形状（S2.2，2026-10-16）：`catalogId`、
 
 当前公开根入口为 `@nexus-ui/core`、`@nexus-ui/client`、`@nexus-ui/react`、`@nexus-ui/server`，均为私有 0.1.x 包。core/server API 为 1；React API 为 2（Provider 显式 Surface、样式显式选择），其兼容声明仍为 core 0.1.x / core API 1 / v0.9。client 在 S4 定型，深路径和源码路径不承诺兼容。
 
-server 根入口提供 AgentAdapter、router、guard 校验函数、Policy 注入、Catalog contract/discovery、RPC、verifier、history/run 实现与 `sendAgentRun` 等装配能力。装配依赖全部显式：`registry` 必填；`historyStore` 缺省为每 adapter 实例隔离新建；`useLlm` 默认 false，启用必须显式注入 `streamLlm`；generate 请求 `catalogId` 必填，不回落默认 Catalog；`AgentAdapter` 持有默认隔离或显式注入的 `runManager`，`sendAgentRun` 自动复用；自定义原始 `AgentRun` 必须显式传入 manager，SDK run 不接受另一个记录所有者。SDK 根入口无 listener、不读取项目环境、不依赖模型 SDK。参考工厂自行装配演示 Policy，局部覆盖仅替换对应 hook；SDK 不继承这些默认值。四包构建先清理旧 dist，产物清单必须与当前 src 对应，已迁出模块和测试不得残留。
+server 根入口提供 AgentAdapter、router、guard 校验函数、Policy 注入、Catalog contract/discovery、RPC、verifier、history/run 实现、`sendAgentRun`（Koa）以及不依赖 Koa 的 HTTP 处理器 `createAgentHttpHandlers` 与发送层 `sendAgentRunHttp` 等装配能力。装配依赖全部显式：`registry` 必填；`historyStore` 缺省为每 adapter 实例隔离新建；`useLlm` 默认 false，启用必须显式注入 `streamLlm`；generate 请求 `catalogId` 必填，不回落默认 Catalog；`AgentAdapter` 持有默认隔离或显式注入的 `runManager`，`sendAgentRun` 自动复用；自定义原始 `AgentRun` 必须显式传入 manager，SDK run 不接受另一个记录所有者。SDK 根入口无 listener、不读取项目环境、不依赖模型 SDK。参考工厂自行装配演示 Policy，局部覆盖仅替换对应 hook；SDK 不继承这些默认值。四包构建先清理旧 dist，产物清单必须与当前 src 对应，已迁出模块和测试不得残留。
 
 ## 3. 当前 HTTP、RPC 与提交语义
 
@@ -83,17 +83,19 @@ server 根入口提供 AgentAdapter、router、guard 校验函数、Policy 注�
 | `GET /api/a2ui/agent-onboarding?catalogId=` | 返回 Agent 接入约束与验收描述                        |
 | `GET /api/a2ui/runs?surfaceId=`             | 运行记录查询；宿主 `access.read` 准入，未配置默认 403 |
 
+不用 Koa 的宿主经 `createAgentHttpHandlers({ runtime })` 得到同样两个接口的处理器（`generate(req, res)` / `action(req, res)`，接 Node 原生 `IncomingMessage`/`ServerResponse`）：读请求体、请求形状与拒绝文案、入队拒绝的状态码、入队与 SSE 发送都和上表两个路由共用同一份实现；路径与方法判定、鉴权中间件仍归宿主。处理器在响应被拒绝（JSON）或被占用（SSE）后落定，只在占用之前 reject。
+
 当前 HTTP 要求 `{ message, nexus }`。message.action 必含 name、surfaceId、sourceComponentId、可解析 timestamp 和对象 context；可选 actionId 若提供须与 nexus.actionId 一致。generate/action 在入队前先经宿主 `access.generate/action` 准入（缺省 403，S3.5 已实施），随后与所有消费路径共用同一 runtime 调度：快照/action 声明与 handler 查找 → ledger → nexus/来源/整批输入准入 → 参数重算与可选 resolver → handler → 固定 Catalog patch guard → revision/epoch 比较并提交 UI（顺序见 §5.4/§6.2）。
 
 参数从临时输入模型重算，resolver 只能在共享准入之后扩展，最终参数仍受未声明键与 paramSchema 校验；字段/路径/类型拒绝不委托宿主兜底。ledger 只在进程内去重，留存窗口内已知记录一律拒绝重入（§6.4），不能作为业务重试依据。
 
-SSE `start`/`message`/`done`/`error` 即 §5.4 Session v1 事件；`sendAgentRun` 是 Session→SSE 薄适配（S3.5 已实施）：只负责占用响应、SSE 序列化、连接与异常转发，不解释 Catalog、不自建队列、不自行提交；调用时同步占用响应并自行 pipe，宿主 await/void 均逐条下发，此保证属于 Koa 适配行为。
+SSE `start`/`message`/`done`/`error` 即 §5.4 Session v1 事件；`sendAgentRun` 是 Session→SSE 薄适配（S3.5 已实施）：只负责占用响应、SSE 序列化、连接与异常转发，不解释 Catalog、不自建队列、不自行提交；调用时同步占用响应并自行 pipe，宿主 await/void 均逐条下发。`sendAgentRunHttp(req, res, run, options)` 是同一份发送实现在 Node 原生 `IncomingMessage`/`ServerResponse` 上的入口（S6.1）：契约相同——调用时同步占用响应（状态 200、SSE 头与 `X-Nexus-Run-Id` 在函数返回前到达连接），占用失败同步抛出且不占用响应，占用成功后返回的 Promise 在终态写出后落定、不再 reject；背压、慢消费期限、最终响应期限与断连取消与 Koa 版是同一段代码。
 
 | 资源                        | 当前默认值 / 已知限制                                                  |
 | --------------------------- | ---------------------------------------------------------------------- |
-| JSON 请求体                 | JSON 或 +json，1 MiB、10 s                                             |
+| JSON 请求体                 | JSON 或 +json，1 MiB、10 s（`readJsonBody`，Koa 路由与原生 http 处理器共用） |
 | 外部 Agent RPC              | 15 s、2,000,000 bytes；仅 NDJSON/JSONL；空输出拒绝；AbortSignal 传播   |
-| SSE 下发                    | 有界背压（高水位 1 MiB、慢消费 30 s，S3.6 已实施）；`streamDelayMs` 退为演示用逐条间隔，默认 0 |
+| SSE 下发                    | 有界背压（高水位 1 MiB、慢消费 30 s，S3.6 已实施；S6.1 起两种 HTTP 入口共用）；`streamDelayMs` 退为演示用逐条间隔，默认 0 |
 | JSONL 行                    | 1,000,000 个 JavaScript 字符串代码单元；不是 HTTP 字节限制；超长行丢弃 |
 | VNode / 深度 / React 元素   | 10,000 / 1,000 / 10,000                                                |
 | 错误记录                    | 200 条；raw 截断 2000 字符                                             |
@@ -283,7 +285,7 @@ UI commitState 为 notCommitted、committed 或 unknown。服务端按已知提�
 - `AgentRuntime.generate(request, options?)` / `AgentRuntime.action(request, options?)` 返回 `Promise<{ accepted: true, run } | { accepted: false, stage, code?, message }>`（成功字段固定为 `run`；拒绝 `stage` 为 `request` 或 `capacity`）：预期拒绝（access、容量、请求级校验）以结果报告，不抛异常；装配/编程错误抛错。非 Koa 消费无需构造任何 HTTP 对象。
 - 运行句柄暴露 `runId`/`surfaceId`/`kind`、`events(): AsyncIterable<SessionEvent>`（单条逻辑流、唯一事实源，已随 S3.4 实施：订阅更替经缓冲接续同一条流）、`result`（终态结果 Promise，含终态/commitState/固定提交）、`cancel(reason?)` 与幂等 `dispose()`。
 - `queryRun(surfaceId, runId)` / `listRuns(surfaceId)` 只读 run 记录所有者；只读固定记录、不读当前 surface 快照；这两个可信宿主本地接口不执行 access.read。对外查询由 HTTP 路由或宿主自己的适配层执行 read 授权并映射 §5.1 状态码。
-- 自己承载 HTTP 的非 Koa 宿主（S5.4.6，2026-12-16）：action 请求信封经 server 根入口的 `parseNexusActionRequest(body)` 解析，与 `createAgentRouter` 的 `/api/a2ui/event` 是同一份校验（返回 `{ message, nexus }`，不合法返回 `null`），通过后以 `{ ...message.action, ...nexus }` 调用 `action()`。请求体读取、SSE 帧写出、断开即取消与输出背压由宿主自己实现：SSE 慢消费保护与失败语义目前只在 Koa 发送层，非 Koa 宿主经公开入口只能取消运行（终态 canceled）。
+- 自己承载 HTTP 的非 Koa 宿主（S6.1，2026-12-17）：`createAgentHttpHandlers({ runtime, maxRequestBodyBytes?, requestBodyTimeoutMs?, streamDelayMs? })` 返回 `generate(req, res)` / `action(req, res)`，接 Node 原生 `IncomingMessage`/`ServerResponse`（Express、Fastify 的 `req.raw`/`reply.raw` 同样可用）。请求语义与 `createAgentRouter` 的两个路由是同一份实现：请求体上限与超时、请求形状与拒绝文案、入队拒绝的状态码（容量 503、access 403、其余 400）、SSE 背压与慢消费期限、断连即取消；SSE 预算取自 runtime 装配的 `budgets`。宿主 access 钩子收到的上下文是 `{ req, res }`（Koa 路由给的是 Koa Context），SDK 不解释其内容。处理器在响应被拒绝（JSON）或被占用（SSE）后落定，只在占用之前 reject。只需要发送层时用 `sendAgentRunHttp(req, res, run, options)`，SSE 预算经 `sseOptionsFromBudgets(budgets)` 取得；宿主自己的其他 JSON 接口用公开的 `readJsonBody(req, { maxBodySize, timeoutMs })` 取得同一套上限与超时。action 信封仍可经 `parseNexusActionRequest(body)` 单独解析（返回 `{ message, nexus }`，不合法返回 `null`）。
 
 | 事实 | 唯一所有者 | 备注 |
 | --- | --- | --- |
@@ -382,8 +384,9 @@ canceled               ├── 取消先于提交确认 ───► canceled 
 | `runsAccess` 路由选项 | **已迁移（S3.5）**：`access.read`，读取 403 码保持；路由未配置时回落 adapter 装配的 read 钩子 | S3.5 |
 | `sendAgentRun(ctx, run, options)` | **已迁移（S3.5）**：签名保留；内部为句柄→SSE 薄适配，不自建队列或解释 Catalog；自定义 run 组合移入 runtime 模块 `startCustomRunTask`，sender 始终组合 req/res 断连与可选 signal，重复取消幂等；routes 的入队阶段监听在 sender 同步接入后释放（占用失败同样释放） | S3.5 |
 | `sendMessages`（模块内，未公开导出） | 保留为非运行工具路径，不产生运行记录、不携带运行头 | — |
+| `createAgentHttpHandlers(options)` / `sendAgentRunHttp(req, res, run, options)` / `readJsonBody(req, options)` / `sseOptionsFromBudgets(budgets)` | **新增（S6.1）**：不依赖 Koa 的 HTTP 入口。请求语义在 `api/run-request.ts`、发送在 `api/send-messages.ts` 各只有一份，Koa 路由与原生 http 处理器、`sendAgentRun` 与 `sendAgentRunHttp` 分别共用；仓外夹具的原生 http 服务已改用处理器，不再自己读体与写 SSE | S6.1 |
 
-`AgentRun`/`AgentRunManager` 注入语义沿 S2.5 不变：自定义 run 必须显式传入 manager、`commit` 必须返回固定 `NexusSurfaceCommit`、`recordCommit` 为结果接口；SDK run 不接受另一个记录所有者。Koa 适配保持调用时响应占用与 `await`/`void` 时序（DESIGN D3）：排队 run 同步写 `X-Nexus-Run-Id` 头，两种调用写法均逐条下发；该保证属于 Koa 适配行为，非 Koa 消费不复制 socket 操作。
+`AgentRun`/`AgentRunManager` 注入语义沿 S2.5 不变：自定义 run 必须显式传入 manager、`commit` 必须返回固定 `NexusSurfaceCommit`、`recordCommit` 为结果接口；SDK run 不接受另一个记录所有者。Koa 适配保持调用时响应占用与 `await`/`void` 时序（DESIGN D3）：排队 run 同步写 `X-Nexus-Run-Id` 头，两种调用写法均逐条下发；该保证属于 HTTP 适配行为（Koa 路由与原生 http 处理器、`sendAgentRun` 与 `sendAgentRunHttp` 同），非 HTTP 消费不复制 socket 操作。
 
 ## 7. React 与 client 组合（2026-10-29 实施契约；阶段验收状态见 CURRENT）
 

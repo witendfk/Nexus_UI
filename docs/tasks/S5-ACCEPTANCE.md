@@ -147,4 +147,6 @@ ZCode 内置浏览器（Electron 44.7.0 / Chromium 152.0.7977.130，macOS arm64�
 | 未判卷的官方套件 | `data_model`、`actions`、`resolve_path` 等 |
 | 独立评审 | S5 没有做独立的代码评审 |
 
+后续处理（2026-12-17）：上表「SSE 慢消费保护」一行里的两项——慢消费保护与请求体校验——已在 S6.1 落地（`createAgentHttpHandlers`，见 [CURRENT](CURRENT.md)）。本表保留验收当时量到的事实。
+
 与官方协议的提交基准、`actionId` 防重放、提交事实三态与运行治理是本仓独有的扩展，官方协议到 1.0 都没有对应字段。它们不是标准，官方渲染器要经适配层才能接本仓服务端。

@@ -71,7 +71,7 @@ flowchart TB
 | core            | 协议/Profile、Catalog/schema、JSON Pointer、状态更新、VNode、输入/action 原语 | conformance、纯状态与安全反例              |
 | client  | run/surface 会话状态、预览与提交协调、终态、取消、恢复、transport 适配        | headless 会话测试与浏览器接入              |
 | React           | runtime/context、按 surface 订阅、组件映射与交互门控                          | 布局嵌入、多 surface、自定义控件与可访问性 |
-| server          | 候选准入、surface 快照、action 输入准入、调度与提交；Koa/RPC 薄适配           | 通用运行测试、HTTP 时序与资源反例          |
+| server          | 候选准入、surface 快照、action 输入准入、调度与提交；Koa/原生 http/RPC 薄适配 | 通用运行测试、HTTP 时序与资源反例          |
 | playground      | 模型装配、联系人/任务/Workbench 演示、调试 UI                                 | 示例可用性，不决定 SDK 业务范围            |
 | standalone host | 自有 Catalog、布局、控件、handler 的完整接入                                  | SDK 独立安装与集成验收                     |
 | agent-demo      | 应用业务场景、数据与事务                                                      | 应用自己的 docs 与验收                     |
@@ -173,16 +173,18 @@ S2.5 在完整 session 抽取前，通过生成/action 响应头 `X-Nexus-Run-Id
 
 ```text
 宿主 API：认证、可信请求上下文、surface 访问准入
-  → Koa / 自定义 HTTP 适配：解析 envelope、及时占用响应、访问钩子接线
+  → HTTP 适配（二选一，请求语义是同一份）：
+      createAgentRouter（Koa） / createAgentHttpHandlers（原生 http）
+      读请求体、校验请求形状、映射入队拒绝、及时占用响应、访问钩子接线
   → AgentRuntime（已实施，公开工厂 createAgentRuntime）：
       单一调度（每 surface 队列）、快照、输入/action 准入、候选 guard、
       UI 提交、Session 事件源、预算与取消收敛
   → 宿主注入的生成源 / handler
   → 运行事件（start/message/done/error，SPEC §5.4）
-  → HTTP 适配：SSE 序列化、背压、断开与收尾
+  → HTTP 适配：SSE 序列化、背压、慢消费期限、断开与收尾
 ```
 
-**当前结构（S3 已实施，2026-10-28 验收）**：`runtime/` 承载高层工厂、唯一 surface scheduler、运行句柄、候选校验、提交确认和预算；adapter 持有固定 Catalog、Policy、handler 与状态依赖。HTTP sender 只接线响应、Session 事件、背压和连接，不解释业务或另建队列。adapter/runtime/自定义 run 按 runManager 身份共用调度与记录所有者。公开签名及迁移见 SPEC §6 和 server README。
+**当前结构（S3 已实施，2026-10-28 验收）**：`runtime/` 承载高层工厂、唯一 surface scheduler、运行句柄、候选校验、提交确认和预算；adapter 持有固定 Catalog、Policy、handler 与状态依赖。HTTP sender 只接线响应、Session 事件、背压和连接，不解释业务或另建队列。**请求语义单一来源（S6.1，2026-12-17）**：`api/run-request.ts` 持有 generate/action 的读体、形状校验与入队拒绝映射，`api/send-messages.ts` 持有 Session→SSE 发送；Koa 路由与原生 http 处理器各只提供连接面——怎么写 JSON 响应、怎么占用响应、交给宿主 access 钩子的上下文是什么。adapter/runtime/自定义 run 按 runManager 身份共用调度与记录所有者。公开签名及迁移见 SPEC §6 和 server README。
 
 运行事件使用 core Session v1 的类型、解析与序列检查：start 绑定调度内实际基准，候选经 guard 后发出，最终完整校验与 store 确认后才发 done；身份准备失败以 beforeStart error 收敛。提交事实为 notCommitted/committed/unknown，history/hook/记录/传输失败不能倒写已确认提交，ledger 在留存窗口内拒绝所有重复 action。
 
@@ -190,7 +192,7 @@ S2.5 在完整 session 抽取前，通过生成/action 响应头 `X-Nexus-Run-Id
 
 发布路由强制读取实际 adapter 的 Catalog 并核对声明 hash；adapter 每个 Catalog 首次发布/执行时固定副本，外部修改不能造成发布/执行分裂。onboarding 发布与消费共用内部完整校验（注册闸门、版本、hash、标准 prompt），无独立 executionRegistry 权威。按 surfaceId/runId 查询只读同一 runManager 中的固定结果；响应头在占用响应时写入。verifier 消费实际响应目的流并等待收完，使用成功 done 固定基准；报告 actionContext 是 handler 实际收到的权威参数隔离副本。RPC 完整序列化与并发关联复核已完成。**消费方迁移（S2.6，2026-10-20）**：两个参考服务经实际入口发布执行 Catalog（发布列表取自 adapter 固定声明）、宿主侧 surface→Catalog 映射提供精确可编辑白名单；两个参考浏览器在挂载前校验契约（版本/身份/Web Crypto 复算 hash/标准 prompt/注册闸门）、以 `X-Nexus-Run-Id` 响应头关联成功 done 并核对 catalog/hash、请求代次在逐帧写入前核对，取消/切换 Catalog/卸载立即失效、在途重复 action 忽略、生成只接受本次创建且含 root 的请求 Catalog 视图（拒绝 done-only 贴旧视图）、按发送快照确认草稿并恢复请求期间的新编辑为可见本地草稿（core `extractLatestInputDrafts`/`confirmInputDrafts`）；两组无关 Catalog（Basic 表单、中立 scorecard）完成连续两次 action 与双 surface 隔离 headless 对测。hash 以 JSON 传输形状规范化后计算，省略字段与显式 undefined 等价。上述消费方边界于 2026-10-21 复审修正；完整调度/背压/commitState 归 S3，Session 与 client 包归 S3/S4。
 
-运行模块不接受 Koa Context，不通过 HTTP 层回写 `streamClaimed` 来转移锁所有权。Koa 适配器保留已有调用时响应占用语义；相同运行在非 Koa 消费中无需伪造 Context。Host 可保留自己的路由与认证栈，不必启用参考 router 的全部端点。
+运行模块不接受 Koa Context，不通过 HTTP 层回写 `streamClaimed` 来转移锁所有权。HTTP 适配器保留已有调用时响应占用语义（Koa 路由、原生 http 处理器与 `sendAgentRunHttp` 同）；相同运行在非 HTTP 消费中无需伪造任何 HTTP 对象。Host 可保留自己的路由与认证栈：不启用参考 router 的宿主经 `createAgentHttpHandlers` 取得同样两个运行接口，背压、慢消费期限与断连取消不因框架而异（DESIGN D14）。
 
 ### 6.2 生成与 action 顺序
 
@@ -242,6 +244,7 @@ Agent JSON、浏览器事件和 HTTP 字节均按不可信输入处理。SDK 提
 | S3   | framework-neutral server runtime 与 session 元数据；Koa 薄适配 | 取消、并发、重放、提交前后失败、await/void、非 Koa 对测      |
 | S4   | client 包、Provider/Surface 分离、迁移两个浏览器消费方         | EOF/终态、预览清理、失同步、双 surface、订阅释放、浏览器验证 |
 | S5   | 当前产物仓外接入、API/兼容、升级文档与发行门禁                 | 干净安装、公开入口、完整 typecheck/lint/test/build/CI        |
+| S6   | 非 Koa 宿主补齐治理：请求语义与发送层单一来源 | 两条路径拒绝表逐字相同、慢消费同失败、仓外夹具经公开入口 |
 
 早期产物检查可在 S1 开始；S5 的 API 定型和最终验收在集成模型落地后进行。每个切片同步消费方，保持已交付路径可运行；新旧契约在迁移期显式版本区分，不长期保留两套通用校验实现。任务状态与精确判据只在 CURRENT 维护。
 
