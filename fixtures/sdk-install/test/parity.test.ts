@@ -2,19 +2,23 @@
  * S5.4.6 可替换与路径对测。
  *
  * 路径对测：同一份宿主装配分别接到 Koa（`AgentAdapter` + SDK 的 `createAgentRouter`）与
- * 原生 http（`createAgentRuntime` + 宿主自己的 SSE 写出）。同一组请求在两条路径上逐项比较：
- * 流的形状（去掉每次运行都不同的 runId）、服务端提交基准、运行记录、宿主 handler 的调用。
+ * 原生 http（`createAgentRuntime` + SDK 的 `createAgentHttpHandlers`）。同一组请求在两条
+ * 路径上逐项比较：流的形状（去掉每次运行都不同的 runId）、服务端提交基准、运行记录、
+ * 宿主 handler 的调用。
+ *
+ * 两条路径在 SDK 内部共用同一份请求语义与发送实现；这组对测守的是两个公开入口在已安装
+ * 产物上的行为一致——任一适配器（Koa 路由或原生 http 处理器）走样都会在这里被比出来。
  *
  * 可替换：生成源、Catalog、handler 的替换见 surfaces / falsify / neutrality 用例；这里替换
  * transport——会话经进程内 transport（不经 HTTP）与经 HTTP 得到同样的结论。
- *
- * 已知差异（不在这里断言相等，见 docs/tasks/CURRENT.md 的 S5.4.6 结论）：SSE 慢消费保护
- * 只在 SDK 的 Koa 发送层里；原生 http 宿主自己写 SSE 时没有这层保护。
  */
 import assert from 'node:assert/strict';
 import { request as httpRequest } from 'node:http';
+import { connect } from 'node:net';
 import { test } from 'node:test';
 import type { SessionTransport } from '@nexus-ui/client';
+import type { AgentRunRecord } from '@nexus-ui/server';
+import { noteMessages } from '../src/shared/host.js';
 import { createInProcessTransport } from '../src/server/in-process-transport.js';
 import { NOTE_ACTION, NOTE_CATALOG_ID } from '../src/shared/catalog.js';
 import {
@@ -24,6 +28,7 @@ import {
   delay,
   doneOf,
   errorOf,
+  eventShape,
   generate,
   generateCommit,
   post,
@@ -224,6 +229,81 @@ async function malformedRequests(host: RunningHost): Promise<unknown> {
   return results;
 }
 
+/** 慢消费用的大流：远超 loopback 上内核收发缓冲与各级水位之和，保证背压真实发生。 */
+const SLOW_MESSAGES = 240;
+const SLOW_PAYLOAD_BYTES = 80_000;
+const SLOW_STREAM_BYTES = SLOW_MESSAGES * SLOW_PAYLOAD_BYTES;
+
+/** 同一份大流、同一个慢消费期限（300 ms），两条路径各按自己的装配读取这份预算。 */
+function slowOptions(): HostServerOptions {
+  return {
+    budgets: { slowConsumerTimeoutMs: 300, maxTotalBytesPerRun: 64_000_000 },
+    createGenerationSource: ({ surfaceId }) => {
+      const messages = [...noteMessages(surfaceId)];
+      for (let i = 0; i < SLOW_MESSAGES; i++)
+        messages.push({
+          version: 'v0.9',
+          updateDataModel: {
+            surfaceId,
+            value: {
+              title: '会话反馈',
+              note: 'x'.repeat(SLOW_PAYLOAD_BYTES),
+              score: 50,
+              pinned: false,
+            },
+          },
+        });
+      return messages;
+    },
+  };
+}
+
+/**
+ * 发起 POST，读到首块响应后停读。返回的函数恢复读取并等到连接关闭，给出收到的全部文本。
+ */
+function postAndStall(host: RunningHost, path: string): Promise<() => Promise<string>> {
+  const body = JSON.stringify({ catalogId: NOTE_CATALOG_ID });
+  const socket = connect(host.port, '127.0.0.1');
+  const chunks: Buffer[] = [];
+  socket.on('data', (chunk: Buffer) => chunks.push(chunk));
+  const received = (): string => Buffer.concat(chunks).toString('utf8');
+  return new Promise((resolve, reject) => {
+    socket.on('error', () => undefined);
+    socket.once('connect', () => {
+      socket.off('error', reject);
+      socket.once('data', () => {
+        socket.pause();
+        resolve(
+          () =>
+            new Promise<string>((done) => {
+              const timer = setTimeout(() => done(received()), 5_000);
+              socket.once('close', () => {
+                clearTimeout(timer);
+                done(received());
+              });
+              socket.resume();
+            }),
+        );
+      });
+    });
+    socket.once('error', reject);
+    socket.write(
+      `POST ${path} HTTP/1.1\r\nHost: r\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body}`,
+    );
+  });
+}
+
+/** 等这个 surface 上最近的一次运行走到终态（最多 8 s）。 */
+async function terminalRecord(host: RunningHost, surfaceId: string): Promise<AgentRunRecord> {
+  const deadline = Date.now() + 8_000;
+  for (;;) {
+    const record = host.adapter.runManager.listBySurface(surfaceId).at(-1);
+    if (record && record.state !== 'queued' && record.state !== 'running') return record;
+    if (Date.now() > deadline) throw new Error(`${surfaceId} 上的运行没有在 8s 内走到终态`);
+    await delay(20);
+  }
+}
+
 interface Scenario {
   label: string;
   /** 每条路径各跑一次；自己起宿主、自己收尾。 */
@@ -400,6 +480,49 @@ const SCENARIOS: readonly Scenario[] = [
         await host.close();
       }
     },
+  },
+  {
+    label: '慢消费：客户端停读超过期限，运行失败且不提交',
+    run: (start) =>
+      withHost(
+        start,
+        async (host) => {
+          const stalled = await postAndStall(host, '/api/a2ui/generate');
+          const record = await terminalRecord(host, 'surface-1');
+          const received = await stalled();
+          assert.equal(record.state, 'failed', '慢消费让运行失败');
+          assert.match(record.message ?? '', /SSE 输出未能在 300ms 内恢复或结束/);
+          assert.equal(record.commit, undefined, '没有提交');
+          assert.equal(await contractOf(host, 'surface-1'), undefined, '没有提交基准');
+          assert.equal(received.includes('event: done'), false, '客户端没有收到终态');
+          assert.ok(
+            received.length < SLOW_STREAM_BYTES,
+            `流没有被无界缓冲下发（收到 ${received.length} 字节）`,
+          );
+          return {
+            record: { state: record.state, message: record.message, commit: record.commit ?? null },
+            contract: (await contractOf(host, 'surface-1')) ?? null,
+            doneDelivered: received.includes('event: done'),
+            receivedWholeStream: received.length >= SLOW_STREAM_BYTES,
+          };
+        },
+        slowOptions(),
+      ),
+  },
+  {
+    label: '慢消费对照：同一条大流持续读取，完整下发并提交',
+    run: (start) =>
+      withHost(
+        start,
+        async (host) => {
+          const stream = await generate(host);
+          const record = await terminalRecord(host, 'surface-1');
+          assert.equal(record.state, 'succeeded');
+          assert.match(eventShape(stream), /done\]$/);
+          return facts(host, 'surface-1', stream);
+        },
+        slowOptions(),
+      ),
   },
 ];
 

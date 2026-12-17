@@ -1,10 +1,11 @@
 /**
- * Session v1 事件 → SSE 帧。与 SDK 的 Koa 发送层（`sendAgentRun`）同一帧格式：
+ * Session v1 事件 → SSE 帧。与 SDK 发送层（`sendAgentRun` / `sendAgentRunHttp`）同一帧形状：
  *   event: <start|message|done|error>
  *   id: <runId>:<start|序号|done|error>
  *   data: <JSON>（start 为整个事件、message 为事件里的消息、done 为提交结果）
  *
- * 原生 http 服务与进程内 transport 共用它：帧格式只在这一处定义。
+ * 进程内 transport 用它把运行事件交给会话。原生 http 服务把发送交给 SDK 的处理器，
+ * 不再自己拼帧。
  */
 import type { RuntimeRunHandle } from '@nexus-ui/server';
 import type { SseFrame } from '@nexus-ui/client';
@@ -44,8 +45,4 @@ export async function* sessionFrames(
       }
     }
   }
-}
-
-export function frameText(frame: SseFrame): string {
-  return `event: ${frame.event}\nid: ${frame.id}\ndata: ${frame.data}\n\n`;
 }

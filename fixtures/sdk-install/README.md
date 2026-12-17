@@ -13,8 +13,8 @@
 | 位置 | 作用 |
 | --- | --- |
 | `src/shared/catalog.ts`、`host.ts` | 宿主自己的两个互不相关的 Catalog（反馈面、进度面），以及装配：生成源、action handler、可写路径白名单、访问准入。`HostStandIn` 是业务替身，记下 handler 收到的权威参数和“已经发生的业务副作用” |
-| `src/server/http.ts` | 原生 http + `createAgentRuntime`（非 Koa 路径）：静态页面、生成与 action 接口。action 信封用 SDK 公开的 `parseNexusActionRequest` 解析；请求体的读取与校验是宿主自己的责任，判定顺序与文案和 Koa 路由逐条对齐 |
-| `src/server/stream.ts`、`in-process-transport.ts` | Session v1 事件 → SSE 帧；以及不经 HTTP、直接交给宿主 runtime 的 transport |
+| `src/server/http.ts` | 原生 http + `createAgentRuntime` + `createAgentHttpHandlers`（非 Koa 路径）：静态页面、生成与 action 接口。运行接口的请求语义与 SSE 治理来自 SDK 的处理器，与 Koa 路由是同一份实现；宿主只做路径分派与错误兜底 |
+| `src/server/stream.ts`、`in-process-transport.ts` | Session v1 事件 → SSE 帧（进程内 transport 用）；以及不经 HTTP、直接交给宿主 runtime 的 transport |
 | `src/server/koa-app.ts` | 同一份装配接到 Koa（`AgentAdapter` + `createAgentRouter`），只用于对测 |
 | `src/browser/session.ts` | 会话装配：浏览器端注入宿主 Catalog，把 action 出口接到页面状态。页面入口和测试共用这一个工厂 |
 | `src/browser/host.tsx`、`main.tsx` | 宿主页面与入口：自定义组件、输入、action 触发器；挂载哪些 surface 由宿主自己掌握 |
@@ -46,7 +46,7 @@ pnpm exec node scripts/release/run-install-fixture.mjs --reuse <保留的项目�
 | `falsify.test.ts` | 九类证伪清单与 guarded Agent 流的生命周期边界，每类先有合法对照 |
 | `failure.test.tsx` | 失败语义：已发生的业务副作用不被重放或回滚 |
 | `neutrality.test.ts` | 业务中立：三个 Catalog 跑同一张检查表，业务词不触发特例 |
-| `parity.test.ts` | Koa 与原生 http 两条路径对测；transport 可替换 |
+| `parity.test.ts` | Koa 与原生 http 两个公开入口对测（含慢消费：停读的客户端在两条路径上都让运行失败且不提交）；transport 可替换 |
 
 写用例时的三条约定：
 
@@ -64,4 +64,5 @@ pnpm exec node scripts/release/run-install-fixture.mjs --reuse <保留的项目�
 - `surfaceRevision` 是 runtime 级单调序列，不是每个 surface 各自计数。
 - 客户端 action `context` 只能带 `paramSchema` 里声明的键，值以服务端重算为准。
 - handler 的 `updateDataModel` 不带 `path` 时整体替换该 surface 的 dataModel（v0.9 语义；SPEC：根替换以 handler 的完整新模型为准）。要保留的字段必须回显，或改用具体 `path` 只改一处，否则漏掉的字段绑定取不到值，页面上显示为空。
-- SSE 慢消费保护目前只在 SDK 的 Koa 发送层里；原生 http 宿主自己写 SSE 时没有这层保护，需要自行处理背压。
+- 不用 Koa 的宿主把运行接口交给 `createAgentHttpHandlers({ runtime })`，不要自己拼 SSE：请求体上限与超时、拒绝文案与状态码、背压、慢消费期限、断连取消都在处理器里，与 Koa 路由是同一份实现。自己写 `write` 循环又不看返回值时，慢客户端会让输出无界缓冲并照常提交。
+- 处理器只在占用响应之前 reject（入队或占用本身抛错），宿主在 `catch` 里回 5xx 即可；占用之后的流式失败（慢消费、断连）由 SDK 收尾，处理器返回的 Promise 已经落定。
