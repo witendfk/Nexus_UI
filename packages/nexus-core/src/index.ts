@@ -8,7 +8,7 @@
  *
  * 渲染由宿主框架（@nexus-ui/react 等）通过 onRender 挂载；交互经 onAction 出口交宿主。
  */
-export const VERSION = '0.1.0';
+export const VERSION = '0.1.0-alpha.0';
 /** Root-entry API contract version. Internal module paths are not public. */
 export const CORE_API_VERSION = 1;
 

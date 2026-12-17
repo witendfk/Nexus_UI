@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as publicApi from '../src/index';
 import { distExportKeys } from '../../../scripts/release/dist-snapshot.mjs';
 
 // vitest 在包目录运行（jsdom 环境下 import.meta.url 不可靠，用 cwd 相对路径）
 const PACKAGE_DIR = process.cwd();
+const MANIFEST = JSON.parse(readFileSync(resolve(PACKAGE_DIR, 'package.json'), 'utf8')) as {
+  version: string;
+};
 
 describe('React public API surface', () => {
   it('exports only the documented root-entry contract', () => {
@@ -55,7 +60,10 @@ describe('React public API surface', () => {
     assert.equal(compatibility.reactApiVersion, 2);
     assert.equal(compatibility.coreVersion, publicApi.CORE_VERSION);
     assert.equal(compatibility.coreApiVersion, publicApi.SUPPORTED_CORE_API_VERSION);
-    assert.equal(compatibility.supportedCoreVersionRange, '0.1.x');
+    assert.equal(compatibility.supportedCoreVersionRange, '>=0.1.0-alpha.0 <0.2.0-0');
+    // 渲染层版本与 package.json 是同一个值；预发布版本的 core 也在支持范围内。
+    assert.equal(publicApi.REACT_RENDERER_VERSION, MANIFEST.version);
+    assert.equal(publicApi.getReactCoreCompatibility('0.1.0-alpha.0').compatible, true);
   });
 
   it('rejects a core version outside the supported range', () => {

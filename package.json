@@ -27,6 +27,7 @@
     "format:check": "prettier --check .",
     "test:release": "node --test \"scripts/release/*.test.mjs\"",
     "release:check": "pnpm build:packages && node scripts/release/check-artifacts.mjs",
+    "publish:alpha": "pnpm -r publish --tag alpha --access public",
     "fixture:install": "pnpm build:packages && node scripts/release/run-install-fixture.mjs",
     "clean": "pnpm -r --if-present exec rm -rf dist .tsbuildinfo coverage"
   },
