@@ -4,6 +4,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { A2UIRuntime } from '@nexus-ui/core';
 import type { VNode } from '@nexus-ui/core';
 import { ReactRenderer } from '../../src/renderer';
+import { standardRenderMap } from '../../src/components';
 import type { RenderContext, RenderMap } from '../../src/types';
 
 afterEach(cleanup);
@@ -50,6 +51,35 @@ describe('ReactRenderer lookup and configuration boundaries', () => {
     const invalid = { Bad: {} } as unknown as RenderMap;
     render(createElement('div', null, new ReactRenderer(invalid).renderTree(vnode('Bad'), ctx)));
     expect(screen.getByText('未知组件: Bad')).toBeTruthy();
+  });
+
+  it('renderMap 只需写要替换的组件，没有覆盖的类型回落到标准组件', () => {
+    const renderer = new ReactRenderer({
+      Button: () => createElement('span', null, '自家按钮'),
+    });
+    const tree: VNode = {
+      id: 'root',
+      type: 'Column',
+      props: {},
+      children: [
+        { id: 'b', type: 'Button', props: {}, children: null, surfaceId: 's' },
+        { id: 't', type: 'Text', props: { text: '标准文本' }, children: null, surfaceId: 's' },
+      ],
+      surfaceId: 's',
+    };
+    render(createElement('div', null, renderer.renderTree(tree, ctx)));
+    expect(screen.getByText('自家按钮').tagName).toBe('SPAN');
+    expect(screen.getByText('标准文本').tagName).toBe('P');
+  });
+
+  it('标准组件名上的非函数项被忽略，回落到标准实现；覆盖不改变标准表本身', () => {
+    const overrides: RenderMap = { Button: {} } as unknown as RenderMap;
+    render(
+      createElement('div', null, new ReactRenderer(overrides).renderTree(vnode('Button'), ctx)),
+    );
+    expect(screen.getByRole('button').tagName).toBe('BUTTON');
+    expect(Object.prototype.hasOwnProperty.call(standardRenderMap, 'Button')).toBe(true);
+    expect(typeof standardRenderMap.Button).toBe('function');
   });
 
   it('allows explicitly registered own names even when Object.prototype has the same name', () => {

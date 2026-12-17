@@ -26,5 +26,8 @@ export interface RenderContext {
 /** 标准组件渲染函数：VNode + 已渲染子节点 + ctx → React 元素。 */
 export type RenderFn = (vnode: VNode, children: ReactNode[], ctx: RenderContext) => ReactNode;
 
-/** 组件名 → 渲染函数。 */
+/**
+ * 组件名 → 渲染函数。作为 Provider/Surface/Preview 的 renderMap 时是对标准组件的局部
+ * 覆盖：没有写的类型回落到标准组件。
+ */
 export type RenderMap = Record<string, RenderFn>;

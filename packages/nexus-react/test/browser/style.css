@@ -48,6 +48,35 @@ section {
 [role='alert'] {
   color: #ad1832;
 }
+/* 宿主换肤（DESIGN D18）：在任意祖先元素上给 SDK 的 CSS 变量赋值即可。 */
+.host-brand {
+  --nexus-primary-color: #b45309;
+  --nexus-on-primary-color: #ffffff;
+  --nexus-primary-soft-color: rgba(180, 83, 9, 0.16);
+}
+/* 暗色宿主：深色底、浅色文字。卡片里的文字必须仍是深色（颜色来自令牌，不跟随宿主）。 */
+.host-dark {
+  padding: 12px;
+  border-radius: 8px;
+  background: #020617;
+  color: #e2e8f0;
+  color-scheme: dark;
+}
+.host-dark figcaption {
+  color: #e2e8f0;
+}
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.theme-grid figure {
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed #ccd5e1;
+  border-radius: 8px;
+}
 pre {
   overflow: auto;
   max-height: 260px;

@@ -4,6 +4,7 @@
  */
 import { createElement } from 'react';
 import type { CSSProperties } from 'react';
+import { token } from '../theme/index.js';
 import type { RenderFn } from '../types/index.js';
 
 const baseStyle: CSSProperties = {
@@ -16,14 +17,24 @@ const baseStyle: CSSProperties = {
 };
 
 const variantStyles: Record<string, CSSProperties> = {
-  default: { ...baseStyle, background: '#f3f4f6', border: '1px solid #e3e3e3', color: 'inherit' },
-  primary: { ...baseStyle, background: '#2563eb', border: '1px solid #2563eb', color: '#fff' },
+  default: {
+    ...baseStyle,
+    background: token.neutralFill,
+    border: `1px solid ${token.border}`,
+    color: 'inherit',
+  },
+  primary: {
+    ...baseStyle,
+    background: token.primary,
+    border: `1px solid ${token.primary}`,
+    color: token.onPrimary,
+  },
   borderless: {
     ...baseStyle,
     background: 'none',
     border: 'none',
     padding: '2px 4px',
-    color: '#2563eb',
+    color: token.primary,
     textDecoration: 'underline',
   },
 };

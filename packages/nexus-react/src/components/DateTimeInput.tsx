@@ -2,6 +2,7 @@
 import { createElement } from 'react';
 import type { ChangeEvent } from 'react';
 import { toDisplayString } from '@nexus-ui/core';
+import { token } from '../theme/index.js';
 import type { RenderContext, RenderFn } from '../types/index.js';
 
 type NativeControlType = 'date' | 'time' | 'datetime-local';
@@ -22,7 +23,7 @@ const labelStyle = {
   gap: 4,
   minWidth: 190,
   fontSize: 13,
-  color: '#444',
+  color: token.text,
 } as const;
 
 const inputStyle = {
@@ -30,7 +31,7 @@ const inputStyle = {
   padding: '6px 8px',
   borderWidth: 1,
   borderStyle: 'solid',
-  borderColor: '#ccc',
+  borderColor: token.controlBorder,
   borderRadius: 4,
   fontFamily: 'inherit',
   fontSize: 'inherit',

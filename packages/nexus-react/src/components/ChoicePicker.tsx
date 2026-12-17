@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { useMemo, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { toDisplayString } from '@nexus-ui/core';
+import { token } from '../theme/index.js';
 import type { RenderContext, RenderFn } from '../types/index.js';
 
 interface ChoiceOption {
@@ -35,7 +36,7 @@ const legendStyle = {
   padding: 0,
   marginBottom: 2,
   fontSize: 13,
-  color: '#444',
+  color: token.text,
 } as const;
 
 const optionListStyle = {
@@ -61,31 +62,31 @@ const optionButtonStyle = {
 
 const checkboxOptionStyle = {
   ...optionButtonStyle,
-  borderColor: '#cbd5e1',
-  backgroundColor: '#fff',
-  color: '#334155',
+  borderColor: token.controlBorder,
+  backgroundColor: token.surface,
+  color: token.text,
 } as const;
 
 const chipOptionStyle = {
   ...optionButtonStyle,
   borderColor: 'transparent',
   borderRadius: 999,
-  backgroundColor: '#e2e8f0',
-  color: '#1e293b',
+  backgroundColor: token.neutralFill,
+  color: token.text,
 } as const;
 
 const selectedCheckboxStyle = {
   ...checkboxOptionStyle,
-  borderColor: '#0f766e',
-  backgroundColor: '#ccfbf1',
-  color: '#0f766e',
+  borderColor: token.primary,
+  backgroundColor: token.primarySoft,
+  color: token.primary,
   fontWeight: 650,
 } as const;
 
 const selectedChipStyle = {
   ...chipOptionStyle,
-  backgroundColor: '#0f766e',
-  color: '#fff',
+  backgroundColor: token.primary,
+  color: token.onPrimary,
   fontWeight: 650,
 } as const;
 
@@ -93,7 +94,7 @@ const filterInputStyle = {
   padding: '7px 10px',
   borderWidth: 1,
   borderStyle: 'solid',
-  borderColor: '#cbd5e1',
+  borderColor: token.controlBorder,
   borderRadius: 4,
   fontFamily: 'inherit',
   fontSize: 'inherit',

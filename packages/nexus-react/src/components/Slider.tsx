@@ -2,6 +2,7 @@
 import { createElement, useId } from 'react';
 import type { ChangeEvent } from 'react';
 import { toDisplayString } from '@nexus-ui/core';
+import { token } from '../theme/index.js';
 import type { RenderContext, RenderFn } from '../types/index.js';
 
 interface SliderViewProps {
@@ -20,7 +21,7 @@ const labelStyle = {
   gap: 6,
   minWidth: 190,
   fontSize: 13,
-  color: '#444',
+  color: token.text,
 } as const;
 
 const controlRowStyle = {
@@ -33,18 +34,18 @@ const sliderStyle = {
   flex: 1,
   minWidth: 140,
   margin: 0,
-  accentColor: '#0f766e',
+  accentColor: token.primary,
 } as const;
 
 const valueStyle = {
   minWidth: 44,
   textAlign: 'right',
   fontVariantNumeric: 'tabular-nums',
-  color: '#334155',
+  color: token.text,
 } as const;
 
 const errorStyle = {
-  color: '#dc2626',
+  color: token.error,
   fontSize: 12,
   lineHeight: 1.4,
 } as const;

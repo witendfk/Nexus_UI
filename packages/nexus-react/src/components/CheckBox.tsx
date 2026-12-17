@@ -2,6 +2,7 @@
 import { createElement } from 'react';
 import type { ChangeEvent } from 'react';
 import { toDisplayString } from '@nexus-ui/core';
+import { token } from '../theme/index.js';
 import type { RenderContext, RenderFn } from '../types/index.js';
 
 interface CheckBoxViewProps {
@@ -19,7 +20,7 @@ const labelStyle = {
   minWidth: 180,
   minHeight: 32,
   fontSize: 13,
-  color: '#444',
+  color: token.text,
   cursor: 'pointer',
 } as const;
 
@@ -28,7 +29,7 @@ const inputStyle = {
   height: 16,
   margin: 0,
   flex: '0 0 auto',
-  accentColor: '#2563eb',
+  accentColor: token.primary,
 } as const;
 
 function CheckBoxView({ id, surfaceId, label, checked, setInputValue }: CheckBoxViewProps) {

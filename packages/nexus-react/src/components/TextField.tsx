@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { useId, useMemo, useState } from 'react';
 import type { ChangeEvent, FocusEvent } from 'react';
 import { compileSafeRegExp, toDisplayString } from '@nexus-ui/core';
+import { token } from '../theme/index.js';
 import type { RenderContext, RenderFn } from '../types/index.js';
 
 const labelStyle = {
@@ -10,14 +11,14 @@ const labelStyle = {
   gap: 4,
   minWidth: 180,
   fontSize: 13,
-  color: '#444',
+  color: token.text,
 } as const;
 
 const inputStyle = {
   padding: '8px 10px',
   borderWidth: 1,
   borderStyle: 'solid',
-  borderColor: '#ccc',
+  borderColor: token.controlBorder,
   borderRadius: 4,
   font: 'inherit',
   width: '100%',
@@ -26,11 +27,11 @@ const inputStyle = {
 
 const invalidInputStyle = {
   ...inputStyle,
-  borderColor: '#dc2626',
+  borderColor: token.error,
 } as const;
 
 const errorStyle = {
-  color: '#dc2626',
+  color: token.error,
   fontSize: 12,
   lineHeight: 1.4,
 } as const;

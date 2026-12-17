@@ -1,5 +1,6 @@
 import { createElement, useState } from 'react';
 import type { ReactNode } from 'react';
+import { token } from '../theme/index.js';
 import type { RenderFn } from '../types/index.js';
 
 interface TabsViewProps {
@@ -17,7 +18,10 @@ function TabsView({ id, tabs, children }: TabsViewProps) {
     { key: id, style: { width: '100%' } },
     createElement(
       'div',
-      { role: 'tablist', style: { display: 'flex', gap: 4, borderBottom: '1px solid #e3e3e3' } },
+      {
+        role: 'tablist',
+        style: { display: 'flex', gap: 4, borderBottom: `1px solid ${token.border}` },
+      },
       ...tabs.map((tab, index) =>
         createElement(
           'button',
@@ -33,8 +37,9 @@ function TabsView({ id, tabs, children }: TabsViewProps) {
               cursor: 'pointer',
               padding: '8px 10px',
               fontWeight: index === activeIndex ? 600 : 400,
-              color: index === activeIndex ? '#111' : '#666',
-              borderBottom: index === activeIndex ? '2px solid #111' : '2px solid transparent',
+              color: index === activeIndex ? token.text : token.muted,
+              borderBottom:
+                index === activeIndex ? `2px solid ${token.primary}` : '2px solid transparent',
             },
           },
           tab.title === undefined ? null : String(tab.title),

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { VNode } from '@nexus-ui/core';
 import { Button } from '../src/components/Button';
+import { Card } from '../src/components/Card';
 import { Icon, ICON_GLYPHS } from '../src/components/Icon';
 import { Slider } from '../src/components/Slider';
 import { Text } from '../src/components/Text';
@@ -99,6 +100,32 @@ describe('标准组件渲染保真度', () => {
     }
   });
 
+  it('Text：标题走字号阶梯并清掉浏览器默认边距，文字颜色跟随容器不写死', () => {
+    const scale: Record<string, [number, number]> = {
+      h1: [28, 700],
+      h2: [22, 700],
+      h3: [18, 650],
+      h4: [16, 600],
+      h5: [14, 600],
+    };
+    for (const [variant, [size, weight]] of Object.entries(scale)) {
+      const { container } = render(Text(vnodeOf({ text: 't', variant }), [], noopCtx));
+      const heading = container.querySelector(variant) as HTMLElement;
+      expect(heading.style.fontSize).toBe(`${size}px`);
+      expect(heading.style.fontWeight).toBe(String(weight));
+      expect(heading.style.margin).toBe('0px 0px 8px 0px');
+      expect(heading.style.color).toBe('');
+      cleanup();
+    }
+  });
+
+  it('Card：底色与文字颜色都读令牌，暗色宿主里卡内文字不跟着宿主变浅', () => {
+    const { container } = render(Card(vnodeOf({}), [<span key="c">x</span>], noopCtx));
+    const card = container.firstElementChild as HTMLElement;
+    expect(card.style.color).toBe('var(--nexus-text-color, #444)');
+    expect(card.style.background).toBe('var(--nexus-surface-color, #fff)');
+  });
+
   it('Button：三档 variant 样式可区分；点击触发 action；disabled 不触发', () => {
     const triggerAction = vi.fn();
     const ctx = { triggerAction, setInputValue: noopCtx.setInputValue };
@@ -108,8 +135,9 @@ describe('标准组件渲染保真度', () => {
     );
     const primary = primaryContainer.querySelector('button');
     expect(primary?.getAttribute('type')).toBe('button');
-    expect(primary?.style.background).toBe('rgb(37, 99, 235)');
-    expect(primary?.style.color).toBe('rgb(255, 255, 255)');
+    // 颜色读 CSS 变量并带默认值（S6.6）：jsdom 不解析 var()，断言钉的是引用与默认值。
+    expect(primary?.style.background).toBe('var(--nexus-primary-color, #2563eb)');
+    expect(primary?.style.color).toBe('var(--nexus-on-primary-color, #fff)');
     fireEvent.click(primary!);
     expect(triggerAction).toHaveBeenCalledTimes(1);
     cleanup();
@@ -119,11 +147,13 @@ describe('标准组件渲染保真度', () => {
     );
     const borderless = borderlessContainer.querySelector('button')!;
     expect(borderless.style.background).toBe('none');
-    expect(borderless.style.color).toBe('rgb(37, 99, 235)');
+    expect(borderless.style.color).toBe('var(--nexus-primary-color, #2563eb)');
     cleanup();
 
     const { container: defaultContainer } = render(Button(vnodeOf({}, 'c3'), [], ctx));
-    expect(defaultContainer.querySelector('button')?.style.background).toBe('rgb(243, 244, 246)');
+    expect(defaultContainer.querySelector('button')?.style.background).toBe(
+      'var(--nexus-neutral-fill-color, #f3f4f6)',
+    );
     cleanup();
 
     const { container: disabledContainer } = render(

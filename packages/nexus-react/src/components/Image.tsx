@@ -1,6 +1,7 @@
 /** Image：url（{path} 绑定已解析）+ fit（cover/contain）+ variant（avatar 圆形头像）。 */
 import { createElement } from 'react';
 import { isSafeMediaUrl, toDisplayString } from '@nexus-ui/core';
+import { token } from '../theme/index.js';
 import type { RenderFn } from '../types/index.js';
 
 /** 解析后的 URL 未通过 http(s) 判定时不输出 src，渲染带说明性 alt 的占位。 */
@@ -18,7 +19,13 @@ export const Image: RenderFn = (vnode) => {
     alt: url ? description : description ? `${description}：${BLOCKED_ALT}` : BLOCKED_ALT,
     referrerPolicy: 'no-referrer',
     style: isAvatar
-      ? { width: 96, height: 96, borderRadius: '50%', objectFit: fit, border: '1px solid #eee' }
+      ? {
+          width: 96,
+          height: 96,
+          borderRadius: '50%',
+          objectFit: fit,
+          border: `1px solid ${token.border}`,
+        }
       : { maxWidth: '100%', objectFit: fit, borderRadius: 4, display: 'block' },
   });
 };

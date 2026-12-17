@@ -34,6 +34,8 @@ interface A2UIContextValue {
   ): ReactNode;
   triggerAction(componentId: string, surfaceId: string): void;
   setInputValue(componentId: string, surfaceId: string, property: string, value: unknown): boolean;
+  /** Agent 在 `createSurface.theme` 里给的主色是否生效（宿主显式授权，默认 false）。 */
+  allowAgentTheme: boolean;
 }
 
 const A2UIContext = createContext<A2UIContextValue | null>(null);
@@ -47,10 +49,19 @@ export interface A2UIProviderProps {
   runtime?: A2UIRuntime;
   /** 自建 runtime 的选项（外部 runtime 时忽略）；仅首次挂载读取。onError 经 ref 生效。 */
   runtimeOptions?: RuntimeOptions;
-  /** 默认 renderMap（可被 catalogRenderMaps 按 catalogId 覆盖）。变更即时生效，不重置 runtime。 */
+  /**
+   * 对标准组件的局部覆盖：只写要替换的类型，其余回落到标准组件。可被 catalogRenderMaps
+   * 按 catalogId 覆盖。变更即时生效，不重置 runtime。
+   */
   renderMap?: RenderMap;
   /** 按 catalogId 选择 renderMap；未匹配 catalog 回退到 renderMap。 */
   catalogRenderMaps?: Record<string, RenderMap>;
+  /**
+   * 品牌归宿主（官方「布局与品牌分开」的口径，DESIGN D18）：Agent 在
+   * `createSurface.theme` 里带的 `primaryColor` 默认不生效；宿主显式置 true 才把它
+   * 写到 surface 根节点上。服务端可用 Catalog 的 theme schema 把取值限定到批准的范围。
+   */
+  allowAgentTheme?: boolean;
   catalogRegistry?: CatalogRegistry;
   /**
    * [seam] action 出口回调（范式无关）；默认不处理。自建 runtime 经 ref 生效；
@@ -70,6 +81,7 @@ export function A2UIProvider({
   runtimeOptions,
   renderMap,
   catalogRenderMaps,
+  allowAgentTheme = false,
   catalogRegistry,
   onAction,
   onError,
@@ -128,9 +140,10 @@ export function A2UIProvider({
       triggerAction: (id, surfaceId) => runtime.triggerAction(id, surfaceId),
       setInputValue: (id, surfaceId, property, value) =>
         runtime.setInputValue(id, surfaceId, property, value),
+      allowAgentTheme,
     }),
     // 配置变更通知消费者重新渲染，但不重建 runtime。
-    [runtime, renderMap, catalogRenderMaps],
+    [runtime, renderMap, catalogRenderMaps, allowAgentTheme],
   );
   ctxRef.current = ctx;
 

@@ -1,8 +1,10 @@
 /**
  * @nexus-ui/react/renderer —— ReactRenderer。
  *
- * 把 VNode 树经 renderMap 映射为 React 元素。占位/未知类型不抛错，降级为提示元素
- * （对齐需求文档兜底策略）。mount/update/unmount 全交 React，不自研 reconciler。
+ * 把 VNode 树经 renderMap 映射为 React 元素。renderMap 是对标准组件的局部覆盖：宿主只写
+ * 要替换的类型，没有覆盖的类型回落到 standardRenderMap，自定义 Catalog 的组件名照常解析；
+ * 自有属性里不是函数的项被忽略。占位/未知类型不抛错，降级为提示元素（对齐需求文档兜底
+ * 策略）。mount/update/unmount 全交 React，不自研 reconciler。
  *
  * 元素预算：core 的 memo 复用 VNode 实例，但 React 仍会按「引用」逐个展开共享
  * 子树——不设防时少量唯一组件即可指数级 createElement（菱形 DAG 2ⁿ）。renderTree
@@ -13,11 +15,21 @@ import { createElement, cloneElement, isValidElement, Fragment } from 'react';
 import type { ReactNode } from 'react';
 import type { VNode } from '@nexus-ui/core';
 import { standardRenderMap } from '../components/index.js';
+import { token } from '../theme/index.js';
 import type { RenderContext, RenderMap } from '../types/index.js';
 
-const placeholderStyle = { opacity: 0.4, fontStyle: 'italic', color: '#888' } as const;
-const unknownStyle = { color: '#c00', border: '1px dashed #c00', padding: 4 } as const;
-const budgetStyle = { color: '#a16207', border: '1px dashed #a16207', padding: 4 } as const;
+// 占位与降级元素和标准组件读同一组 CSS 变量（S6.6），宿主换肤时不留写死的颜色。
+const placeholderStyle = { opacity: 0.4, fontStyle: 'italic', color: token.muted } as const;
+const unknownStyle = {
+  color: token.error,
+  border: `1px dashed ${token.error}`,
+  padding: 4,
+} as const;
+const budgetStyle = {
+  color: token.error,
+  border: `1px dashed ${token.error}`,
+  padding: 4,
+} as const;
 
 /** 单次 renderTree 允许创建的 React 元素数上限（默认 10000，与 core maxNodes 对齐）。 */
 export const DEFAULT_MAX_ELEMENTS = 10_000;
@@ -37,6 +49,16 @@ interface Budget {
 
 export class ReactRenderer {
   constructor(private readonly renderMap: RenderMap = standardRenderMap) {}
+
+  /** 自有且是函数的覆盖项优先；没有覆盖的类型回落到标准组件；其余为未知。 */
+  private resolve(type: string): RenderMap[string] | undefined {
+    for (const map of [this.renderMap, standardRenderMap]) {
+      if (!Object.prototype.hasOwnProperty.call(map, type)) continue;
+      const fn = map[type];
+      if (typeof fn === 'function') return fn;
+    }
+    return undefined;
+  }
 
   /** 渲染 VNode 根树为 React 节点；root 为 null 返回 null。 */
   renderTree(root: VNode | null, ctx: RenderContext, options: RenderTreeOptions = {}): ReactNode {
@@ -84,10 +106,8 @@ export class ReactRenderer {
     if (vnode.type === '__placeholder__') {
       return createElement('div', { key: vnode.id, style: placeholderStyle }, '…');
     }
-    const fn = Object.prototype.hasOwnProperty.call(this.renderMap, vnode.type)
-      ? this.renderMap[vnode.type]
-      : undefined;
-    if (typeof fn !== 'function') {
+    const fn = this.resolve(vnode.type);
+    if (fn === undefined) {
       return createElement(
         'div',
         { key: vnode.id, style: unknownStyle },
