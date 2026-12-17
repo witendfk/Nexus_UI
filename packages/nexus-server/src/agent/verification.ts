@@ -14,9 +14,11 @@ import type {
 import {
   NEXUS_SESSION_VERSION,
   CatalogRegistry,
+  STRICT_TOPOLOGY,
   applyDataModelUpdate,
   parseSurfaceCommit,
   resolveContext,
+  validateTurnTopology,
 } from '@nexus-ui/core';
 import type { AgentPolicy } from './policy/index.js';
 import { AgentAdapter } from './adapter.js';
@@ -287,6 +289,21 @@ function applyVerificationMessages(messages: A2UIMessage[]): {
   return { components, dataModel };
 }
 
+/**
+ * 收尾的完整结构检查（S6.3；root 已在调用前单独检查并给出原本文案）：引用都存在、
+ * 没有环、深度不超限，并且 `changed`（这一轮新增或替换的组件）都从 root 可达。
+ * 规则与 core 的结构校验、运行期 guard 是同一份。
+ */
+function assertCompleteTopology(
+  components: Map<string, Component>,
+  changed: Iterable<string>,
+  label: string,
+  declarations: CatalogDefinition['components'] | undefined,
+): void {
+  const issue = validateTurnTopology(components.values(), changed, STRICT_TOPOLOGY, declarations);
+  if (issue) throw new Error(`${label}：组件结构非法：${issue.message}`);
+}
+
 function getMessageSurfaceId(message: A2UIMessage): string {
   if ('createSurface' in message) return message.createSurface.surfaceId;
   if ('updateComponents' in message) return message.updateComponents.surfaceId;
@@ -408,6 +425,13 @@ export async function verifyExternalAgentIntegration(
   if (!generated.components.has('root')) {
     throw new Error('生成流验收失败：缺少 id 为 root 的组件');
   }
+  // 生成流的每个组件都是这一轮新增的：全部必须可达。
+  assertCompleteTopology(
+    generated.components,
+    generated.components.keys(),
+    '生成流验收失败',
+    options.catalog.components,
+  );
 
   // 展示型 Catalog（actions 显式为空）没有可执行的 action：适用检查按 skipped
   // 记录并给出原因；声明了 action 的 Catalog 仍必须提供可验收的 action 组件。
@@ -472,6 +496,16 @@ export async function verifyExternalAgentIntegration(
     if (!actionState.components.has('root')) {
       throw new Error('action 流验收失败：root 组件丢失');
     }
+    assertCompleteTopology(
+      actionState.components,
+      actionMessages.flatMap((message) =>
+        'updateComponents' in message
+          ? message.updateComponents.components.map((component) => component.id)
+          : [],
+      ),
+      'action 流验收失败',
+      options.catalog.components,
+    );
     componentIdsAfterAction = [...actionState.components.keys()];
   }
 

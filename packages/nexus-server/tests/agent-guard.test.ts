@@ -6,7 +6,8 @@ import {
   validateAgentStreamFinalDetailed,
   validateAgentStreamMessageDetailed,
 } from '../src/agent/agent-guard';
-import { TEST_CATALOG_ID, createTestRegistry } from './helpers/test-catalog';
+import { TEST_CATALOG_ID, createTestRegistry, testCatalog } from './helpers/test-catalog';
+import { CatalogRegistry } from '@nexus-ui/core';
 import type { A2UIMessage } from '@nexus-ui/core';
 
 const registry = createTestRegistry();
@@ -182,9 +183,11 @@ describe('validateAgentStreamMessageDetailed（流式语义 + 宿主 policy 注�
       createAgentStreamState(),
     );
 
+    // S6.4：拒绝带载荷内的位置（官方 error.path），宿主据此定位到本条消息的第几个组件。
     assert.deepEqual(issue, {
       boundaryCode: 'POLICY_REJECTED',
       message: 'host policy rejected',
+      path: '/components/0',
     });
   });
 
@@ -223,5 +226,124 @@ describe('validateAgentStreamMessageDetailed（流式语义 + 宿主 policy 注�
     // applyDataModelUpdate 把 value 对象写入 dataModel。
     assert.deepEqual(state.dataModel, { ok: true });
     assert.ok(state.hasRoot);
+  });
+});
+
+/**
+ * S6.3 证伪测试：Agent 流的结构校验与主题校验。进行中允许子组件与 root 晚到、
+ * 环与深度当场拒绝；收尾按完整的树查，可达性只查本次运行新增或替换的组件。
+ * 反例都配只差一处的合法对照。
+ */
+describe('S6.3 · Agent 流的结构校验与主题校验', () => {
+  type Sequence = Parameters<typeof validateAgentStreamMessageDetailed>[2];
+  const componentsMessage = (components: unknown[]) =>
+    ({ version: 'v0.9', updateComponents: { surfaceId: 'surface-1', components } }) as A2UIMessage;
+  const run = (sequence: Sequence, messages: A2UIMessage[]) => {
+    const state = createAgentStreamState(sequence);
+    // 生成流必须以 createSurface 开始（序列规则）；它不属于被测的结构问题，结果里不含它。
+    const stream = sequence.kind === 'generate' ? [create, ...messages] : messages;
+    const issues = stream
+      .map((message, index) => validateAgentStreamMessageDetailed(message, index, sequence, state))
+      .slice(stream.length - messages.length);
+    return { state, issues, final: validateAgentStreamFinalDetailed(sequence, state) };
+  };
+
+  it('进行中：root 先引用未到的子组件被接受（对照）；引用成环的消息被拒且不落到状态里', () => {
+    const early = run(options(), [
+      componentsMessage([{ id: 'root', component: 'Column', children: ['late'] }]),
+      componentsMessage([{ id: 'late', component: 'Text', text: 'late' }]),
+    ]);
+    assert.deepEqual(early.issues, [null, null]);
+    assert.equal(early.final, null);
+
+    const cyclic = run(options(), [
+      componentsMessage([{ id: 'root', component: 'Column', children: ['a'] }]),
+      componentsMessage([
+        { id: 'a', component: 'Column', children: ['b'] },
+        { id: 'b', component: 'Column', children: ['a'] },
+      ]),
+    ]);
+    assert.equal(cyclic.issues[0], null);
+    assert.match(cyclic.issues[1]?.message ?? '', /引用成环/);
+    assert.equal(cyclic.issues[1]?.boundaryCode, 'PROTOCOL_INVALID');
+    assert.equal(cyclic.state.componentsById.has('a'), false);
+  });
+
+  it('收尾：生成流里的悬空引用与孤儿组件都让运行失败；补齐后通过（对照）', () => {
+    const dangling = run(options(), [
+      componentsMessage([{ id: 'root', component: 'Column', children: ['a', 'lost'] }]),
+    ]);
+    assert.equal(dangling.issues[0], null, '进行中悬空引用放行');
+    assert.match(dangling.final?.message ?? '', /引用了不存在的组件 a/);
+
+    const orphan = run(options(), [
+      componentsMessage([{ id: 'root', component: 'Column', children: ['a'] }]),
+      componentsMessage([
+        { id: 'a', component: 'Text', text: 'a' },
+        { id: 'lost', component: 'Text', text: 'x' },
+      ]),
+    ]);
+    assert.match(orphan.final?.message ?? '', /组件 lost 不可达/);
+
+    const complete = run(options(), [
+      componentsMessage([{ id: 'root', component: 'Column', children: ['a'] }]),
+      componentsMessage([{ id: 'a', component: 'Text', text: 'a' }]),
+    ]);
+    assert.equal(complete.final, null);
+  });
+
+  it('收尾：action 流里新加的组件不可达即失败；被这次补丁改写父节点而掉出树的旧组件是合法残留', () => {
+    const committed = {
+      components: [
+        { id: 'root', component: 'Column', children: ['old'] },
+        { id: 'old', component: 'Text', text: 'old' },
+      ],
+      dataModel: {},
+    };
+    const action = (overrides: Partial<Sequence> = {}) =>
+      options({ kind: 'action', initialState: committed, ...overrides });
+
+    const replaced = run(action(), [
+      componentsMessage([{ id: 'root', component: 'Text', text: 'replaced' }]),
+    ]);
+    assert.equal(replaced.issues[0], null);
+    assert.equal(replaced.final, null);
+
+    const stray = run(action(), [
+      componentsMessage([{ id: 'stray', component: 'Text', text: 'x' }]),
+    ]);
+    assert.match(stray.final?.message ?? '', /组件 stray 不可达/);
+  });
+
+  it('主题：Catalog 声明 theme schema 后不合法主题被拒并带诊断；合法主题与未声明的 Catalog 都放行（对照）', () => {
+    const themed = new CatalogRegistry([
+      {
+        ...testCatalog,
+        theme: {
+          type: 'object',
+          properties: { primaryColor: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' } },
+          required: ['primaryColor'],
+          additionalProperties: false,
+        },
+      },
+    ]);
+    const createWith = (theme: unknown): A2UIMessage =>
+      ({
+        version: 'v0.9',
+        createSurface: { surfaceId: 'surface-1', catalogId: TEST_CATALOG_ID, theme },
+      }) as A2UIMessage;
+    const message = (sequence: Sequence, theme: unknown) =>
+      validateAgentStreamMessageDetailed(
+        createWith(theme),
+        0,
+        sequence,
+        createAgentStreamState(sequence),
+      );
+
+    const rejected = message(options({ registry: themed }), { primaryColor: 'not-a-hex' });
+    assert.match(rejected?.message ?? '', /theme\.primaryColor/);
+    assert.equal(rejected?.diagnostics?.[0]?.path, 'theme.primaryColor');
+    assert.equal(message(options({ registry: themed }), { primaryColor: '#00BFFF' }), null);
+    assert.equal(message(options(), { anything: 'goes' }), null);
   });
 });

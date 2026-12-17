@@ -26,6 +26,7 @@ import {
   NEXUS_SESSION_VERSION,
   isDataBinding,
   isUnsafeDataPath,
+  parseDataPath,
   resolveContext,
   normalizeJsonPointer,
   getStrictPath,
@@ -203,14 +204,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function pointerSegments(pointer: string): readonly string[] {
-  // 规范形先按 '/' 切段，再反转义 `~1`/`~0`：段比较必须基于真实键
-  return pointer
-    .slice(1)
-    .split('/')
-    .map((segment) => segment.replace(/~1/g, '/').replace(/~0/g, '~'));
-}
-
 function admitInputs(
   context: ActionAdmissionContext,
   rawInputs: readonly unknown[],
@@ -340,7 +333,8 @@ function admitInputs(
       };
     }
 
-    const segments = pointerSegments(canonical);
+    // 段比较基于真实键：规范形经 core 的同一切段函数反转义 `~1`/`~0`
+    const segments = parseDataPath(canonical);
     for (const existingSegments of seenPaths.values()) {
       const common = Math.min(existingSegments.length, segments.length);
       let prefix = true;

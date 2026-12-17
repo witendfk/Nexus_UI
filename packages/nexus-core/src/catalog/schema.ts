@@ -134,11 +134,21 @@ export function isDataBinding(value: unknown): value is { path: string } {
   );
 }
 
+/** 结构键：形状由协议校验负责，props schema 不校验它们的值；Catalog 可以把它们声明为必填。 */
+const STRUCTURAL_KEYS: readonly string[] = ['children', 'child', 'tabs', 'checks', 'action'];
+
 export function validateComponentPolicyDiagnostics(
   component: Component,
   declaration: CatalogComponentDeclaration,
 ): readonly ComponentSchemaDiagnostic[] {
   const diagnostics: ComponentSchemaDiagnostic[] = [];
+  const record = component as unknown as Record<string, unknown>;
+  for (const key of declaration.schema.required ?? []) {
+    if (STRUCTURAL_KEYS.includes(key) && record[key] === undefined) {
+      const path = `${component.component}.${key}`;
+      diagnostics.push({ path, message: `${path} 是必填字段` });
+    }
+  }
   const checksEnabled = declaration.checks?.enabled ?? false;
   // action 挂载来源由 Catalog actions 的 sources 决定（见 Registry 诊断），
   // 组件级诊断只负责 required 一致性与 checks 边界；绑定准入由 schema.dynamic 承担，
@@ -147,7 +157,14 @@ export function validateComponentPolicyDiagnostics(
     if (!Object.prototype.hasOwnProperty.call(component, field)) continue;
     const value = component[field];
     const path = `${component.component}.${field}`;
-    if (fieldPolicy.componentRef === true && (typeof value !== 'string' || value.length === 0)) {
+    // 单个引用是字符串，列表引用是字符串数组；空串与空数组元素都不是组件 id。
+    if (
+      fieldPolicy.componentRef === true &&
+      !(
+        (typeof value === 'string' && value.length > 0) ||
+        (Array.isArray(value) && value.every((id) => typeof id === 'string' && id.length > 0))
+      )
+    ) {
       diagnostics.push({
         path,
         message: `${path} 必须是组件 id`,
@@ -713,9 +730,14 @@ export function validateComponentPropsDiagnostics(
   } = component;
 
   const diagnostics: ComponentSchemaDiagnostic[] = [];
+  // 结构键不参与 props 校验：形状归协议校验，必填归策略诊断（上面已报过）。
+  const declaredRequired = schema.required ?? [];
+  const required = declaredRequired.filter((key) => !STRUCTURAL_KEYS.includes(key));
+  const propsSchema =
+    required.length === declaredRequired.length ? schema : { ...schema, required };
   collectValueErrors(
     props,
-    schema,
+    propsSchema,
     component.component,
     dataModel,
     (path, message, dataPath) => {

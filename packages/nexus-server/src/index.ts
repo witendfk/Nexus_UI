@@ -135,8 +135,9 @@ export type {
   AgentOnboardingBoundaryCode,
   AgentOnboardingCheckId,
 } from './api/agent-onboarding.js';
-// 不依赖 Koa 的 HTTP 入口：generate / action 处理器、原生 http 发送层、请求体读取。
-// 与 Koa 路由共用同一份请求语义与 SSE 治理，宿主自选框架。
+// 不依赖 Koa 的 HTTP 入口：generate / action 处理器、查询类接口的处理器（health、
+// catalog-contract、published-catalogs、runs、surface-state、agent-onboarding）、原生 http
+// 发送层、请求体读取。与 Koa 路由共用同一份请求语义、判定与 SSE 治理，宿主自选框架。
 export { createAgentHttpHandlers } from './api/http-handlers.js';
 export type { AgentHttpHandlerOptions, AgentHttpHandlers } from './api/http-handlers.js';
 export { readJsonBody, DEFAULT_BODY_TIMEOUT_MS, DEFAULT_MAX_BODY_SIZE } from './api/request.js';

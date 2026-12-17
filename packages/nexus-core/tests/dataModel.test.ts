@@ -144,12 +144,13 @@ describe('dataModel · L0-04 继承成员不是数据（自身属性遍历）', 
     expect(Object.prototype.hasOwnProperty.call(next, 'toString')).to.equal(true);
   });
 
-  it('写/删：中间节点是函数 → 显式拒绝，函数对象不被遍历、不被修改', () => {
+  it('写/删：中间节点是函数 → 写显式拒绝、删无操作，函数对象不被遍历、不被修改', () => {
     const fn = function probe(): void {};
     const fnRecord = fn as unknown as Record<string, unknown>;
     const model = { handler: fn };
     expect(() => setValueAtPath(model, '/handler/polluted', true)).to.throw(/数据容器/);
-    expect(() => removeAtPath(model, '/handler/polluted')).to.throw(/数据容器/);
+    // 删除的目标不存在（函数不是数据容器）：模型不变，不沿函数遍历。
+    expect(removeAtPath(model, '/handler/polluted')).to.deep.equal(model);
     expect(fnRecord.polluted).to.equal(undefined);
     expect(model.handler).to.equal(fn);
     expect(() => setValueAtPath(model, '/handler/deep/inner', 1)).to.throw(/数据容器/);

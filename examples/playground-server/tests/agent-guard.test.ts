@@ -1312,9 +1312,10 @@ describe('validateAgentSequence', () => {
       validateAgentStreamMessage(updateWithUnreachableSubmitForm, 1, options, unreachableState),
       null,
     );
+    // S6.3 起通用的结构检查先于业务策略：新加的组件不可达由它报出。
     assert.equal(
       validateAgentStreamFinal(options, unreachableState),
-      '表单 UI 的 TextField/CheckBox/submit/submitResult 必须挂在 root 渲染树内',
+      '组件结构非法：组件 submitButton 不可达：没有从 root 出发的引用链',
     );
   });
 
@@ -1464,6 +1465,8 @@ describe('validateAgentSequence', () => {
       validateAgentStreamMessageDetailed(updateComponent, 2, options, detailedState),
       {
         message: 'TaskSummary.amount 必须是 number',
+        // S6.4：拒绝带载荷内的位置——出问题的组件在本条消息的第 0 个、字段 amount。
+        path: '/components/0/amount',
         diagnostics: [
           {
             path: 'TaskSummary.amount',
@@ -1545,9 +1548,10 @@ describe('validateAgentSequence', () => {
         null,
       );
     });
+    // S6.3 起通用的结构检查先于业务策略：root 还引用着被删掉的 reminderAt，由它报出。
     assert.equal(
       validateAgentStreamFinal(options, missingReminderAtState),
-      'Workbench UI 的 reminderAt 必须是同时启用日期和时间的 DateTimeInput',
+      '组件结构非法：组件 root 的 children[3] 引用了不存在的组件 reminderAt',
     );
 
     const withDateOnly = createWorkbenchFixture('surface-workbench').map((candidate) => {
@@ -1622,9 +1626,10 @@ describe('validateAgentSequence', () => {
         null,
       );
     });
+    // 同上：root 还引用着被删掉的 priority，由通用结构检查报出。
     assert.equal(
       validateAgentStreamFinal(options, missingPriorityState),
-      'Workbench UI 的 priority 必须是绑定 /priority 的单选 ChoicePicker',
+      '组件结构非法：组件 root 的 children[2] 引用了不存在的组件 priority',
     );
 
     const withoutCustomerContext = createWorkbenchFixture('surface-workbench').map((candidate) => {

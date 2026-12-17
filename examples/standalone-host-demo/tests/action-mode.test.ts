@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Server } from 'node:http';
 import { afterEach, describe, it } from 'node:test';
+import { VERSION } from '@nexus-ui/server';
 import { createStandaloneHostApp } from '../src/host/app';
 import { resolveStandaloneHostActionMode } from '../src/shared/action-mode';
 
@@ -48,7 +49,7 @@ describe('standalone host action mode', () => {
     assert.deepEqual(health, {
       status: 'ok',
       service: '@nexus-ui/server',
-      version: '0.1.0',
+      version: VERSION,
       agentMode: 'external-rpc',
       actionMode: 'local',
     });

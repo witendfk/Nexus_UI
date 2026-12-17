@@ -598,6 +598,7 @@ async function runScheduledFlow(
           ? new RunTaskError('RUN_FAILED', error.message, {
               diagnostics: error.diagnostics,
               boundaryCode: error.boundaryCode,
+              a2uiError: error.a2uiError,
             })
           : new RunTaskError('RUN_FAILED', error instanceof Error ? error.message : String(error));
     const canceled =

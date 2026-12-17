@@ -285,7 +285,8 @@ describe('playground reference adapter（参考装配，注册表与生成源显
               {
                 id: 'root',
                 component: 'Column',
-                children: ['keyword', 'searchButton', 'searchLabel'],
+                // 结果组件的位置在生成时就留好（S6.3：action 新增的组件必须从 root 可达）。
+                children: ['keyword', 'searchButton', 'searchLabel', 'searchResult'],
               },
               {
                 id: 'keyword',
@@ -302,6 +303,7 @@ describe('playground reference adapter（参考装配，注册表与生成源显
                 },
               },
               { id: 'searchLabel', component: 'Text', text: 'Search' },
+              { id: 'searchResult', component: 'Text', text: '', variant: 'body' },
             ],
           },
         },
@@ -357,7 +359,11 @@ describe('playground reference adapter（参考装配，注册表与生成源显
           updateComponents: {
             surfaceId,
             components: [
-              { id: 'root', component: 'Column', children: ['submitButton', 'submitLabel'] },
+              {
+                id: 'root',
+                component: 'Column',
+                children: ['submitButton', 'submitLabel', 'submitResult'],
+              },
               {
                 id: 'submitButton',
                 component: 'Button',
@@ -375,6 +381,8 @@ describe('playground reference adapter（参考装配，注册表与生成源显
                 },
               },
               { id: 'submitLabel', component: 'Text', text: 'Submit' },
+              // 结果组件的位置在生成时就留好（S6.3：action 新增的组件必须从 root 可达）。
+              { id: 'submitResult', component: 'Text', text: '', variant: 'body' },
             ],
           },
         },

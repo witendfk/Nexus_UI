@@ -1,5 +1,5 @@
 import { DEFAULT_STORAGE_BUDGETS, jsonBytes, type AgentRuntimeBudgets } from './budgets.js';
-import type { NexusSurfaceCommit } from '@nexus-ui/core';
+import type { A2UIErrorMessage, NexusSurfaceCommit } from '@nexus-ui/core';
 import {
   NEXUS_SESSION_DIAGNOSTIC_LIMIT,
   NEXUS_SESSION_VERSION,
@@ -40,6 +40,8 @@ export type RuntimeRunEvent =
       diagnostics?: readonly NexusSessionDiagnostic[];
       actionId?: string;
       beforeStart?: true;
+      /** 官方 A2UI `error` 消息（S6.4）：Agent 输出被校验拒绝时才有，供宿主转回给 Agent。 */
+      a2uiError?: A2UIErrorMessage;
     };
 
 export type RunOutcome =
@@ -56,6 +58,7 @@ export type RunOutcome =
       message?: string;
       diagnostics?: readonly unknown[];
       messages: unknown[];
+      a2uiError?: A2UIErrorMessage;
     }
   | {
       terminal: 'canceled';
@@ -254,6 +257,7 @@ export class RuntimeRunHandle {
       return;
     }
     const code = error instanceof RunTaskError ? error.code : 'RUN_FAILED';
+    const a2uiError = error instanceof RunTaskError ? error.a2uiError : undefined;
     this.settleOutcome({
       terminal: 'failed',
       commitState,
@@ -261,6 +265,7 @@ export class RuntimeRunHandle {
       ...(message ? { message } : {}),
       ...(diagnostics ? { diagnostics } : {}),
       messages: [...this.sent],
+      ...(a2uiError ? { a2uiError } : {}),
     });
     this.emitError({
       code,
@@ -268,6 +273,7 @@ export class RuntimeRunHandle {
       ...(message ? { message } : {}),
       ...(diagnostics ? { diagnostics } : {}),
       ...(error instanceof RunTaskError && error.actionId ? { actionId: error.actionId } : {}),
+      ...(a2uiError ? { a2uiError } : {}),
     });
   }
 
@@ -291,7 +297,11 @@ export class RuntimeRunHandle {
             error.message,
             {
               ...(error instanceof RunTaskError
-                ? { actionId: error.actionId, boundaryCode: error.boundaryCode }
+                ? {
+                    actionId: error.actionId,
+                    boundaryCode: error.boundaryCode,
+                    a2uiError: error.a2uiError,
+                  }
                 : {}),
               diagnostics: [
                 ...(error instanceof RunTaskError ? (error.diagnostics ?? []) : []),
@@ -613,6 +623,8 @@ export class RunTaskError extends Error {
   readonly diagnostics?: readonly unknown[];
   readonly actionId?: string;
   readonly boundaryCode?: string;
+  /** 官方 A2UI `error` 消息（S6.4）：校验拒绝时随运行终态一起交付。 */
+  readonly a2uiError?: A2UIErrorMessage;
 
   constructor(
     code: RuntimeErrorCode,
@@ -621,6 +633,7 @@ export class RunTaskError extends Error {
       diagnostics?: readonly unknown[];
       actionId?: string;
       boundaryCode?: string;
+      a2uiError?: A2UIErrorMessage;
     },
   ) {
     super(truncateDiagnostic(message));
@@ -631,6 +644,7 @@ export class RunTaskError extends Error {
         .map((entry) => toSessionDiagnostic(entry, extra.boundaryCode));
     if (extra?.actionId) this.actionId = extra.actionId;
     if (extra?.boundaryCode) this.boundaryCode = extra.boundaryCode;
+    if (extra?.a2uiError) this.a2uiError = extra.a2uiError;
   }
 }
 

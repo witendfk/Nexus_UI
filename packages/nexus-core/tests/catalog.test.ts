@@ -495,7 +495,7 @@ describe('CatalogRegistry', () => {
       }),
       [
         {
-          path: 'components.submit.action.event.name',
+          path: 'Button.action.event.name',
           message: 'Catalog profile 不支持 action: other',
         },
       ],

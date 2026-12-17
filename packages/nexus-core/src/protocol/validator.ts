@@ -12,7 +12,8 @@ import {
   SUPPORTED_CHECK_FUNCTIONS,
   getRegexPatternRejection,
 } from '../checks/index.js';
-import { isUnsafeSegment } from '../dataModel/index.js';
+import { isUnsafeSegment, isValidDataPath } from '../dataModel/index.js';
+import { jsonPointer } from './errors.js';
 import { isSafeMediaUrl } from './media-url.js';
 
 const MESSAGE_KEYS = [
@@ -41,6 +42,27 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function hasOnlyKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
   return Object.keys(value).every((key) => allowed.includes(key));
+}
+
+/** 第一个不在白名单里的键；「包含未知字段」的位置按它给出。 */
+function firstUnknownKey(
+  value: Record<string, unknown>,
+  allowed: readonly string[],
+): string | undefined {
+  return Object.keys(value).find((key) => !allowed.includes(key));
+}
+
+/**
+ * 校验失败的结构化结果：`message` 是既有报错文本，`path` 是相对被校验节点的
+ * JSON Pointer（空串指节点本身），供对外错误消息定位（S6.4）。
+ */
+interface ProtocolFault {
+  readonly message: string;
+  readonly path: string;
+}
+
+function fault(path: string, message: string): ProtocolFault {
+  return { message, path };
 }
 
 function isStringRecord(value: unknown): value is Record<string, unknown> {
@@ -177,21 +199,22 @@ function validateProtocolChecks(value: unknown): string | null {
   return null;
 }
 
-function validateProtocolComponent(value: unknown): string | null {
-  if (!isObject(value)) return 'components[] 项必须是对象';
+function validateProtocolComponent(value: unknown): ProtocolFault | null {
+  if (!isObject(value)) return fault('', 'components[] 项必须是对象');
   if (typeof value.id !== 'string' || value.id.length === 0) {
-    return 'component.id 必须是非空字符串';
+    return fault('/id', 'component.id 必须是非空字符串');
   }
   if (typeof value.component !== 'string' || value.component.length === 0) {
-    return 'component.component 必须是非空字符串';
+    return fault('/component', 'component.component 必须是非空字符串');
   }
   if (value.child !== undefined && typeof value.child !== 'string') {
-    return 'component.child 必须是字符串';
+    return fault('/child', 'component.child 必须是字符串');
   }
   if (value.children !== undefined) {
     if (Array.isArray(value.children)) {
-      if (!value.children.every((id) => typeof id === 'string')) {
-        return 'children[] 必须是组件 id 字符串';
+      const badIndex = value.children.findIndex((id) => typeof id !== 'string');
+      if (badIndex !== -1) {
+        return fault(`/children/${badIndex}`, 'children[] 必须是组件 id 字符串');
       }
     } else if (
       !isObject(value.children) ||
@@ -199,72 +222,123 @@ function validateProtocolComponent(value: unknown): string | null {
       typeof value.children.componentId !== 'string' ||
       typeof value.children.path !== 'string'
     ) {
-      return 'children 必须是 id 数组或 { componentId, path }';
+      return fault('/children', 'children 必须是 id 数组或 { componentId, path }');
     }
   }
   if (value.tabs !== undefined) {
     if (!Array.isArray(value.tabs) || value.tabs.length === 0) {
-      return 'component.tabs 必须是非空数组';
+      return fault('/tabs', 'component.tabs 必须是非空数组');
     }
-    for (const tab of value.tabs) {
+    for (const [index, tab] of value.tabs.entries()) {
       if (!isObject(tab) || !hasOnlyKeys(tab, ['title', 'child'])) {
-        return 'component.tabs[] 必须是只包含 title 和 child 的对象';
+        return fault(`/tabs/${index}`, 'component.tabs[] 必须是只包含 title 和 child 的对象');
       }
       const titleError = validateProtocolDynamicValue(tab.title, 'string');
-      if (titleError) return `component.tabs[].title ${titleError}`;
-      if (typeof tab.child !== 'string') return 'component.tabs[].child 必须是字符串';
+      if (titleError) return fault(`/tabs/${index}/title`, `component.tabs[].title ${titleError}`);
+      if (typeof tab.child !== 'string') {
+        return fault(`/tabs/${index}/child`, 'component.tabs[].child 必须是字符串');
+      }
     }
   }
   if (value.checks !== undefined) {
     const checksError = validateProtocolChecks(value.checks);
-    if (checksError) return checksError;
+    if (checksError) return fault('/checks', checksError);
   }
   if (value.action !== undefined) {
     const actionError = validateProtocolAction(value.action);
-    if (actionError) return actionError;
+    if (actionError) return fault('/action', actionError);
   }
   return null;
 }
 
-function validateProtocolPayload(key: MessageKey, payload: unknown): string | null {
-  if (!isObject(payload)) return `${key} 必须是对象`;
+/**
+ * 组件内任何对象上的字符串 `path` 都按数据路径语法校验（与官方校验器遍历消息的
+ * 做法一致）：绑定 `{ path }`、checks 的条件、action 的 context 取值都覆盖到。
+ * 返回第一个语法非法的路径；嵌套超过 32 层的部分由 Profile 校验的深度检查拒绝。
+ */
+function findInvalidDataPath(value: unknown, depth = 0): string | null {
+  if (depth > 32) return null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const invalid = findInvalidDataPath(item, depth + 1);
+      if (invalid !== null) return invalid;
+    }
+    return null;
+  }
+  if (!isObject(value)) return null;
+  if (typeof value.path === 'string' && !isValidDataPath(value.path)) return value.path;
+  for (const child of Object.values(value)) {
+    const invalid = findInvalidDataPath(child, depth + 1);
+    if (invalid !== null) return invalid;
+  }
+  return null;
+}
+
+/**
+ * `updateDataModel.path` 省略或为空串表示整表替换；其余必须是以 `/` 开头、
+ * 转义只用 `~0` 与 `~1` 的 JSON Pointer（与官方消息处理器的检查一致）。
+ */
+function validateUpdateDataModelPath(path: unknown): string | null {
+  if (path === undefined || path === '') return null;
+  if (typeof path !== 'string') return 'updateDataModel.path 必须是字符串';
+  if (!path.startsWith('/') || !isValidDataPath(path)) {
+    return `updateDataModel.path 语法非法: ${path}（须为以 / 开头的 JSON Pointer，转义只能用 ~0 与 ~1）`;
+  }
+  return null;
+}
+
+function validateProtocolPayload(key: MessageKey, payload: unknown): ProtocolFault | null {
+  if (!isObject(payload)) return fault('', `${key} 必须是对象`);
+  const unknownField = (allowed: readonly string[]): string | undefined =>
+    firstUnknownKey(payload, allowed);
 
   if (key === 'createSurface') {
-    if (!hasOnlyKeys(payload, ['surfaceId', 'catalogId', 'theme', 'sendDataModel'])) {
-      return 'createSurface 包含未知字段';
+    const extra = unknownField(['surfaceId', 'catalogId', 'theme', 'sendDataModel']);
+    if (extra !== undefined) {
+      return fault(jsonPointer(extra), 'createSurface 包含未知字段');
     }
     if (typeof payload.surfaceId !== 'string' || payload.surfaceId.length === 0) {
-      return 'createSurface.surfaceId 必须是非空字符串';
+      return fault('/surfaceId', 'createSurface.surfaceId 必须是非空字符串');
     }
     if (typeof payload.catalogId !== 'string' || payload.catalogId.length === 0) {
-      return 'createSurface.catalogId 必须是非空字符串';
+      return fault('/catalogId', 'createSurface.catalogId 必须是非空字符串');
     }
     if (payload.theme !== undefined && !isObject(payload.theme)) {
-      return 'createSurface.theme 必须是对象';
+      return fault('/theme', 'createSurface.theme 必须是对象');
     }
     if (payload.sendDataModel !== undefined && typeof payload.sendDataModel !== 'boolean') {
-      return 'createSurface.sendDataModel 必须是布尔值';
+      return fault('/sendDataModel', 'createSurface.sendDataModel 必须是布尔值');
     }
     return null;
   }
 
   if (key === 'updateComponents') {
-    if (!hasOnlyKeys(payload, ['surfaceId', 'components'])) {
-      return 'updateComponents 包含未知字段';
+    const extra = unknownField(['surfaceId', 'components']);
+    if (extra !== undefined) {
+      return fault(jsonPointer(extra), 'updateComponents 包含未知字段');
     }
     if (typeof payload.surfaceId !== 'string' || payload.surfaceId.length === 0) {
-      return 'updateComponents.surfaceId 必须是非空字符串';
+      return fault('/surfaceId', 'updateComponents.surfaceId 必须是非空字符串');
     }
     if (!Array.isArray(payload.components) || payload.components.length === 0) {
-      return 'updateComponents.components 必须是非空数组';
+      return fault('/components', 'updateComponents.components 必须是非空数组');
     }
     const ids = new Set<string>();
-    for (const component of payload.components) {
-      const error = validateProtocolComponent(component);
-      if (error) return error;
+    for (const [index, component] of payload.components.entries()) {
+      const componentFault = validateProtocolComponent(component);
+      if (componentFault) {
+        return fault(`/components/${index}${componentFault.path}`, componentFault.message);
+      }
+      const invalidPath = findInvalidDataPath(component);
+      if (invalidPath !== null) {
+        return fault(
+          `/components/${index}`,
+          `组件内路径语法非法（转义只能用 ~0 与 ~1）: ${invalidPath}`,
+        );
+      }
       const id = (component as { id?: unknown }).id;
       if (typeof id === 'string') {
-        if (ids.has(id)) return `component.id 重复: ${id}`;
+        if (ids.has(id)) return fault(`/components/${index}/id`, `component.id 重复: ${id}`);
         ids.add(id);
       }
     }
@@ -272,21 +346,21 @@ function validateProtocolPayload(key: MessageKey, payload: unknown): string | nu
   }
 
   if (key === 'updateDataModel') {
-    if (!hasOnlyKeys(payload, ['surfaceId', 'path', 'value'])) {
-      return 'updateDataModel 包含未知字段';
+    const extra = unknownField(['surfaceId', 'path', 'value']);
+    if (extra !== undefined) {
+      return fault(jsonPointer(extra), 'updateDataModel 包含未知字段');
     }
     if (typeof payload.surfaceId !== 'string' || payload.surfaceId.length === 0) {
-      return 'updateDataModel.surfaceId 必须是非空字符串';
+      return fault('/surfaceId', 'updateDataModel.surfaceId 必须是非空字符串');
     }
-    if (payload.path !== undefined && typeof payload.path !== 'string') {
-      return 'updateDataModel.path 必须是字符串';
-    }
-    return null;
+    const pathError = validateUpdateDataModelPath(payload.path);
+    return pathError === null ? null : fault('/path', pathError);
   }
 
-  if (!hasOnlyKeys(payload, ['surfaceId'])) return 'deleteSurface 包含未知字段';
+  const extra = unknownField(['surfaceId']);
+  if (extra !== undefined) return fault(jsonPointer(extra), 'deleteSurface 包含未知字段');
   if (typeof payload.surfaceId !== 'string' || payload.surfaceId.length === 0) {
-    return 'deleteSurface.surfaceId 必须是非空字符串';
+    return fault('/surfaceId', 'deleteSurface.surfaceId 必须是非空字符串');
   }
   return null;
 }
@@ -302,7 +376,7 @@ export function validateProtocolMessage(value: unknown): ParseResult {
   if (value.version !== PROTOCOL_VERSION) {
     return {
       ok: false,
-      error: { code: 'PROTOCOL_INVALID', message: 'version 必须是 v0.9' },
+      error: { code: 'PROTOCOL_INVALID', message: 'version 必须是 v0.9', path: '/version' },
     };
   }
 
@@ -315,22 +389,46 @@ export function validateProtocolMessage(value: unknown): ParseResult {
       error: { code: 'PROTOCOL_INVALID', message: '消息必须且只能包含一个 A2UI payload' },
     };
   }
-  if (!hasOnlyKeys(value, ['version', ...MESSAGE_KEYS])) {
+  const extra = firstUnknownKey(value, ['version', ...MESSAGE_KEYS]);
+  if (extra !== undefined) {
     return {
       ok: false,
-      error: { code: 'PROTOCOL_INVALID', message: '消息信封包含未知字段' },
+      error: {
+        code: 'PROTOCOL_INVALID',
+        message: '消息信封包含未知字段',
+        path: jsonPointer(extra),
+      },
     };
   }
 
   const key = keys[0] as MessageKey;
-  const payloadError = validateProtocolPayload(key, value[key]);
-  if (payloadError) {
+  const payloadFault = validateProtocolPayload(key, value[key]);
+  if (payloadFault) {
     return {
       ok: false,
-      error: { code: 'PROTOCOL_INVALID', message: payloadError },
+      error: {
+        code: 'PROTOCOL_INVALID',
+        message: payloadFault.message,
+        ...payloadErrorLocation(value[key], payloadFault.path),
+      },
     };
   }
   return { ok: true, message: value as unknown as A2UIMessage };
+}
+
+/**
+ * 载荷校验失败时的定位信息（S6.4）：`path` 是载荷内的 JSON Pointer，空串指载荷本身
+ * 则省略；`surfaceId` 取载荷里合法的 surfaceId，取不到则省略。
+ */
+function payloadErrorLocation(
+  payload: unknown,
+  path: string,
+): { path?: string; surfaceId?: string } {
+  const surfaceId = isObject(payload) ? payload.surfaceId : undefined;
+  return {
+    ...(path === '' ? {} : { path }),
+    ...(typeof surfaceId === 'string' && surfaceId.length > 0 ? { surfaceId } : {}),
+  };
 }
 
 function isIsoDateTimeValue(value: string, allowEmpty: boolean): boolean {
@@ -750,63 +848,90 @@ function validateComponent(value: unknown): string | null {
   return null;
 }
 
-function validatePayload(key: MessageKey, payload: unknown): string | null {
-  if (!isObject(payload)) return `${key} 必须是对象`;
+function validatePayload(key: MessageKey, payload: unknown): ProtocolFault | null {
+  if (!isObject(payload)) return fault('', `${key} 必须是对象`);
+  const unknownField = (allowed: readonly string[]): ProtocolFault | null => {
+    const extra = firstUnknownKey(payload, allowed);
+    return extra === undefined ? null : fault(jsonPointer(extra), `${key} 包含未知字段`);
+  };
 
   if (key === 'createSurface') {
-    if (!hasOnlyKeys(payload, ['surfaceId', 'catalogId', 'theme', 'sendDataModel'])) {
-      return 'createSurface 包含未知字段';
+    const extra = unknownField(['surfaceId', 'catalogId', 'theme', 'sendDataModel']);
+    if (extra) return extra;
+    if (typeof payload.surfaceId !== 'string') {
+      return fault('/surfaceId', 'createSurface.surfaceId 必须是字符串');
     }
-    if (typeof payload.surfaceId !== 'string') return 'createSurface.surfaceId 必须是字符串';
     if (isUnsafeSegment(payload.surfaceId)) {
-      return 'createSurface.surfaceId 不得为保留字 __proto__/constructor/prototype';
+      return fault(
+        '/surfaceId',
+        'createSurface.surfaceId 不得为保留字 __proto__/constructor/prototype',
+      );
     }
-    if (typeof payload.catalogId !== 'string') return 'createSurface.catalogId 必须是字符串';
-    if (payload.theme !== undefined && !isObject(payload.theme))
-      return 'createSurface.theme 必须是对象';
-    if (payload.sendDataModel === true) return '当前 Agent 线不支持 sendDataModel';
+    if (typeof payload.catalogId !== 'string') {
+      return fault('/catalogId', 'createSurface.catalogId 必须是字符串');
+    }
+    if (payload.theme !== undefined && !isObject(payload.theme)) {
+      return fault('/theme', 'createSurface.theme 必须是对象');
+    }
+    if (payload.sendDataModel === true) {
+      return fault('/sendDataModel', '当前 Agent 线不支持 sendDataModel');
+    }
     if (payload.sendDataModel !== undefined && typeof payload.sendDataModel !== 'boolean') {
-      return 'createSurface.sendDataModel 必须是布尔值';
+      return fault('/sendDataModel', 'createSurface.sendDataModel 必须是布尔值');
     }
     return null;
   }
 
   if (key === 'updateComponents') {
-    if (!hasOnlyKeys(payload, ['surfaceId', 'components'])) {
-      return 'updateComponents 包含未知字段';
+    const extra = unknownField(['surfaceId', 'components']);
+    if (extra) return extra;
+    if (typeof payload.surfaceId !== 'string') {
+      return fault('/surfaceId', 'updateComponents.surfaceId 必须是字符串');
     }
-    if (typeof payload.surfaceId !== 'string') return 'updateComponents.surfaceId 必须是字符串';
     if (isUnsafeSegment(payload.surfaceId)) {
-      return 'updateComponents.surfaceId 不得为保留字 __proto__/constructor/prototype';
+      return fault(
+        '/surfaceId',
+        'updateComponents.surfaceId 不得为保留字 __proto__/constructor/prototype',
+      );
     }
     if (!Array.isArray(payload.components) || payload.components.length === 0) {
-      return 'updateComponents.components 必须是非空数组';
+      return fault('/components', 'updateComponents.components 必须是非空数组');
     }
-    for (const component of payload.components) {
+    for (const [index, component] of payload.components.entries()) {
       const error = validateComponent(component);
-      if (error) return error;
+      if (error) return fault(`/components/${index}`, error);
     }
     return null;
   }
 
   if (key === 'updateDataModel') {
-    if (!hasOnlyKeys(payload, ['surfaceId', 'path', 'value'])) {
-      return 'updateDataModel 包含未知字段';
+    const extra = unknownField(['surfaceId', 'path', 'value']);
+    if (extra) return extra;
+    if (typeof payload.surfaceId !== 'string') {
+      return fault('/surfaceId', 'updateDataModel.surfaceId 必须是字符串');
     }
-    if (typeof payload.surfaceId !== 'string') return 'updateDataModel.surfaceId 必须是字符串';
     if (isUnsafeSegment(payload.surfaceId)) {
-      return 'updateDataModel.surfaceId 不得为保留字 __proto__/constructor/prototype';
+      return fault(
+        '/surfaceId',
+        'updateDataModel.surfaceId 不得为保留字 __proto__/constructor/prototype',
+      );
     }
     if (payload.path !== undefined && typeof payload.path !== 'string') {
-      return 'updateDataModel.path 必须是字符串';
+      return fault('/path', 'updateDataModel.path 必须是字符串');
     }
     return null;
   }
 
-  if (!hasOnlyKeys(payload, ['surfaceId'])) return 'deleteSurface 包含未知字段';
-  if (typeof payload.surfaceId !== 'string') return 'deleteSurface.surfaceId 必须是字符串';
+  const extra = unknownField(['surfaceId']);
+  if (extra) return extra;
+  if (typeof payload.surfaceId !== 'string') {
+    return fault('/surfaceId', 'deleteSurface.surfaceId 必须是字符串');
+  }
   if (isUnsafeSegment(payload.surfaceId)) {
-    return 'deleteSurface.surfaceId 不得为保留字 __proto__/constructor/prototype';
+    return fault(
+      '/surfaceId',
+      'deleteSurface.surfaceId 不得为保留字 __proto__/constructor/prototype',
+    );
   }
   return null;
 }
@@ -819,8 +944,9 @@ export function validateNexusProfileMessage(value: unknown): A2UIError | null {
   if (!isObject(value)) {
     return { code: 'FEATURE_UNSUPPORTED', message: 'A2UI 消息必须是对象' };
   }
-  if (value.version !== PROTOCOL_VERSION)
-    return { code: 'FEATURE_UNSUPPORTED', message: 'version 必须是 v0.9' };
+  if (value.version !== PROTOCOL_VERSION) {
+    return { code: 'FEATURE_UNSUPPORTED', message: 'version 必须是 v0.9', path: '/version' };
+  }
 
   const keys = Object.keys(value).filter((key): key is MessageKey =>
     (MESSAGE_KEYS as readonly string[]).includes(key),
@@ -828,14 +954,23 @@ export function validateNexusProfileMessage(value: unknown): A2UIError | null {
   if (keys.length !== 1) {
     return { code: 'FEATURE_UNSUPPORTED', message: '消息必须且只能包含一个 A2UI payload' };
   }
-  if (!hasOnlyKeys(value, ['version', ...MESSAGE_KEYS])) {
-    return { code: 'FEATURE_UNSUPPORTED', message: '消息信封包含未知字段' };
+  const extra = firstUnknownKey(value, ['version', ...MESSAGE_KEYS]);
+  if (extra !== undefined) {
+    return {
+      code: 'FEATURE_UNSUPPORTED',
+      message: '消息信封包含未知字段',
+      path: jsonPointer(extra),
+    };
   }
 
   const key = keys[0] as MessageKey;
-  const payloadError = validatePayload(key, value[key]);
-  if (payloadError) {
-    return { code: 'FEATURE_UNSUPPORTED', message: payloadError };
+  const payloadFault = validatePayload(key, value[key]);
+  if (payloadFault) {
+    return {
+      code: 'FEATURE_UNSUPPORTED',
+      message: payloadFault.message,
+      ...payloadErrorLocation(value[key], payloadFault.path),
+    };
   }
   if (containsUnsupportedFunctionCall(value[key], key === 'updateComponents')) {
     return {

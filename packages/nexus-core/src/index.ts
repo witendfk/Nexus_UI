@@ -14,11 +14,13 @@ export const CORE_API_VERSION = 1;
 
 export {
   PROTOCOL_VERSION,
+  diagnosticPathToPointer,
   isA2UIMessage,
   isSafeMediaUrl,
   validateA2UIMessage,
   validateNexusProfileMessage,
   validateProtocolMessage,
+  toA2UIErrorMessage,
 } from './protocol/index.js';
 export type {
   A2UIVersion,
@@ -52,6 +54,9 @@ export type {
   A2UIError,
   A2UIDiagnostic,
   A2UIErrorCode,
+  A2UIErrorCategory,
+  A2UIErrorDetail,
+  A2UIErrorMessage,
   ActionEvent,
 } from './protocol/index.js';
 export { JSONLBuffer } from './buffer/index.js';
@@ -66,8 +71,21 @@ export {
   resolveContext,
   toDisplayString,
   isUnsafeDataPath,
+  isValidDataPath,
+  parseDataPath,
 } from './dataModel/index.js';
 export { buildTree } from './render/index.js';
+export {
+  IN_PROGRESS_TOPOLOGY,
+  MAX_COMPONENT_DEPTH,
+  STRICT_TOPOLOGY,
+  childReferences,
+  topologyIssueCategory,
+  topologyIssuePointer,
+  validateComponentTopology,
+  validateTurnTopology,
+} from './catalog/topology.js';
+export type { TopologyConfig, TopologyIssue, TopologyIssueKind } from './catalog/topology.js';
 export { buildActionEvent } from './action/index.js';
 export { A2UIRuntime } from './runtime/index.js';
 export type { SurfaceViewSnapshot } from './runtime/index.js';
@@ -89,6 +107,7 @@ export type {
   CatalogFieldPolicy,
 } from './catalog/schema.js';
 export type { CatalogDefinition } from './catalog/index.js';
+export { validateThemeDiagnostics } from './catalog/index.js';
 export { createCatalogPromptContract } from './catalog/prompt.js';
 export {
   isDataBinding,
@@ -110,7 +129,7 @@ export { NEXUS_RUN_ID_HEADER, NEXUS_SESSION_VERSION } from './session/index.js';
 export type { NexusActionInput, NexusActionMetadata, NexusSurfaceCommit } from './session/index.js';
 
 export { normalizeJsonPointer, getStrictPath, setStrictPath } from './dataModel/strict-path.js';
-export { DataModelResourceLimitError } from './dataModel/index.js';
+export { DataModelResourceLimitError, DataPathSyntaxError } from './dataModel/index.js';
 export { parseSurfaceCommit } from './session/index.js';
 export {
   NEXUS_SESSION_DIAGNOSTIC_LIMIT,

@@ -12,6 +12,7 @@ import {
   validateComponentPolicyDiagnostics,
   validateComponentPropsDiagnostics,
   validateComponentSchema,
+  validateInputValueDiagnostics,
   validateInputValueSchema,
   type CatalogActionDeclaration,
   type CatalogChecksPolicy,
@@ -29,6 +30,24 @@ export interface CatalogDefinition {
   readonly components: Readonly<Record<string, CatalogComponentDeclaration>>;
   /** 必填；展示型 Catalog 显式 `[]`。 */
   readonly actions: readonly CatalogActionDeclaration[];
+  /**
+   * `createSurface.theme` 的值 schema（可选）。声明后主题按它做字面值校验
+   * （类型、必填、enum、pattern、additionalProperties 等），不合法即拒绝该消息；
+   * 不声明则任何对象都接受，只原样保存。全树不得声明 `dynamic`。
+   */
+  readonly theme?: ComponentPropsSchema;
+}
+
+/**
+ * `createSurface.theme` 的字面值校验：Catalog 声明了 `theme` schema 才校验。
+ * 没声明 schema，或消息没带 theme，都返回空数组。
+ */
+export function validateThemeDiagnostics(
+  catalog: CatalogDefinition,
+  theme: unknown,
+): readonly ComponentSchemaDiagnostic[] {
+  if (catalog.theme === undefined || theme === undefined) return [];
+  return validateInputValueDiagnostics(theme, catalog.theme, 'theme');
 }
 
 export type {
@@ -41,6 +60,23 @@ export type {
   ComponentSchemaDiagnostic,
 } from './schema.js';
 export { isDataBinding, validateInputValueDiagnostics } from './schema.js';
+export type {
+  ChildReference,
+  TopologyConfig,
+  TopologyIssue,
+  TopologyIssueKind,
+} from './topology.js';
+export {
+  IN_PROGRESS_TOPOLOGY,
+  MAX_COMPONENT_DEPTH,
+  STRICT_TOPOLOGY,
+  assertTopologyConfig,
+  childReferences,
+  topologyIssueCategory,
+  topologyIssuePointer,
+  validateComponentTopology,
+  validateTurnTopology,
+} from './topology.js';
 export {
   CATALOG_CONTRACT_HASH_PATTERN,
   CATALOG_CONTRACT_VERSION,
@@ -48,7 +84,7 @@ export {
   isCatalogContractHash,
 } from './contract-hash.js';
 
-const DEFINITION_KEYS: readonly string[] = ['catalogId', 'components', 'actions'];
+const DEFINITION_KEYS: readonly string[] = ['catalogId', 'components', 'actions', 'theme'];
 const DECLARATION_KEYS: readonly string[] = [
   'schema',
   'fields',
@@ -131,6 +167,11 @@ function validateDefinition(definition: CatalogDefinition): void {
   if (componentNames.length === 0) throw new Error(`${label} components 不能为空`);
   if (!Array.isArray(definition.actions)) {
     throw new Error(`${label} actions 必填；展示型 Catalog 使用 []`);
+  }
+  if (definition.theme !== undefined) {
+    validateComponentSchema(definition.theme, `${label} theme`);
+    // 主题是字面值：全树不得声明绑定策略。
+    validateInputValueSchema(definition.theme, `${label} theme`);
   }
 
   for (const name of componentNames) {
@@ -364,8 +405,10 @@ export class CatalogRegistry {
       const actionDeclaration = this.getActionDeclaration(catalogId, actionName);
       if (!actionDeclaration) {
         // 未注册 action 名：共享诊断统一报告（runtime 不再另设一套）。
+        // 逻辑路径与其余组件诊断同一写法（`<组件类型>.<字段>`），转成载荷内的
+        // JSON Pointer 时去掉类型名就是字段位置（S6.4）。
         diagnostics.push({
-          path: `components.${component.id}.action.event.name`,
+          path: `${component.component}.action.event.name`,
           message: `Catalog ${catalogId} 不支持 action: ${actionName}`,
         });
       } else if (!actionDeclaration.sources.includes(component.component)) {

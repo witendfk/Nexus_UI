@@ -115,9 +115,11 @@ describe('playground demo policy layer', () => {
       createAgentStreamState(),
     );
 
+    // S6.4：拒绝带载荷内的位置（被 Policy 拒绝的是本条消息的第 0 个组件）。
     assert.deepEqual(issue, {
       boundaryCode: 'POLICY_REJECTED',
       message: 'demo policy rejected',
+      path: '/components/0',
     });
   });
 

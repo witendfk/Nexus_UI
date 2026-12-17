@@ -524,6 +524,57 @@ const SCENARIOS: readonly Scenario[] = [
         slowOptions(),
       ),
   },
+  {
+    label: 'done 没有送达：经 HTTP 查询接口确认提交事实',
+    // S6.5：查询类接口在原生 http 宿主上由 SDK 处理器提供。客户端没收到 done 时，宿主经
+    // /api/a2ui/runs 找到那次运行、经 /api/a2ui/surface-state 取回固定提交——恢复的来源。
+    run: (start) =>
+      withHost(
+        start,
+        async (host) => {
+          const { commit } = await generateCommit(host);
+          // 这里的 done 是被客户端忽略的：服务端的提交事实与查询结果不依赖客户端收到了什么。
+          await sendAction(host, commit, 'a1');
+          const get = async (path: string) => readJson(await fetch(`${host.base}${path}`));
+          const runs = await get(`/api/a2ui/runs?surfaceId=${commit.surfaceId}`);
+          const records = (runs.body as { runs: AgentRunRecord[] }).runs;
+          const committed = records.find(
+            (item) => item.commit?.surfaceRevision === commit.surfaceRevision + 1,
+          );
+          const state = committed
+            ? await get(
+                `/api/a2ui/surface-state?surfaceId=${commit.surfaceId}&runId=${committed.id}`,
+              )
+            : { status: 0, body: null };
+          return {
+            runsStatus: runs.status,
+            runStates: [...records.map((item) => item.state)].sort(),
+            stateStatus: state.status,
+            state: state.body === null ? null : { ...(state.body as Commit), runId: '<runId>' },
+            authoritativeRevision: await contractOf(host, commit.surfaceId),
+            unknownRun: (
+              await get(`/api/a2ui/surface-state?surfaceId=${commit.surfaceId}&runId=no-such-run`)
+            ).status,
+            missingParam: (await get(`/api/a2ui/surface-state?surfaceId=${commit.surfaceId}`))
+              .status,
+          };
+        },
+        { access: { generate: () => true, action: () => true, read: () => true } },
+      ),
+  },
+  {
+    label: '查询接口没有配置 read 准入：运行记录与固定提交都是 403',
+    run: (start) =>
+      withHost(start, async (host) => {
+        const get = async (path: string) => readJson(await fetch(`${host.base}${path}`));
+        const runs = await get('/api/a2ui/runs?surfaceId=note-1');
+        const state = await get('/api/a2ui/surface-state?surfaceId=note-1&runId=no-such-run');
+        return {
+          runs: [runs.status, runs.body],
+          state: [state.status, state.body],
+        };
+      }),
+  },
 ];
 
 async function withHost(

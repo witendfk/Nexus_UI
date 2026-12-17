@@ -116,9 +116,14 @@ test('handler 抛错：运行失败、页面保持已提交视图；错误原样
   assert.equal(callCount(host), 1);
 });
 
-test('传输丢失 done：服务端已提交但客户端不采信——报告失同步、不自动重试，同一 actionId 重发被拒，副作用只有一次', async (context) => {
+test('传输丢失 done：服务端已提交但客户端不采信——报告失同步、不自动重试，同一 actionId 重发被拒，副作用只有一次；宿主经 HTTP 查询接口取回固定提交后恢复', async (context) => {
   const wire = recordingTransport();
-  const { host, page } = await setupPage(context, {}, { transport: wire.transport });
+  // 恢复要经服务端的查询接口取回固定提交（S6.5）：查询准入沿用宿主的 access.read。
+  const { host, page } = await setupPage(
+    context,
+    { access: { generate: () => true, action: () => true, read: () => true } },
+    { transport: wire.transport },
+  );
   const ready = await prepare(page);
   const generationRequests = wire.requests.length;
 
@@ -173,11 +178,21 @@ test('传输丢失 done：服务端已提交但客户端不采信——报告失
   assert.equal(await contractOf(host, ready.surfaceId), committedRevision, '重放被拒，基准不变');
 
   // 恢复：宿主用可信来源的完整视图与固定提交交给会话——视图由已提交视图加上这次实际
-  // 收到的 patch 消息重建，提交取自服务端的运行记录。
-  const record = host
-    .runtime!.listRuns(ready.surfaceId)
-    .find((item) => item.commit?.surfaceRevision === committedRevision);
-  assert.ok(record?.commit !== undefined, '服务端留有这次提交的固定结果');
+  // 收到的 patch 消息重建；提交经服务端的查询接口取回。原生 http 宿主的查询接口由 SDK 的
+  // 处理器提供（S6.5），宿主不必与运行时同进程：先在运行记录里找到这次提交，再取固定提交。
+  const runsResponse = await fetch(`${host.base}/api/a2ui/runs?surfaceId=${ready.surfaceId}`);
+  assert.equal(runsResponse.status, 200, '宿主配置了 access.read 后才能查询运行记录');
+  const records = (await runsResponse.json()) as {
+    runs: { id: string; commit?: NexusSurfaceCommit }[];
+  };
+  const record = records.runs.find((item) => item.commit?.surfaceRevision === committedRevision);
+  assert.ok(record !== undefined, '服务端留有这次提交的固定结果');
+  const stateResponse = await fetch(
+    `${host.base}/api/a2ui/surface-state?surfaceId=${ready.surfaceId}&runId=${record.id}`,
+  );
+  assert.equal(stateResponse.status, 200, '经 HTTP 取回这次运行的固定提交');
+  const fixed = (await stateResponse.json()) as NexusSurfaceCommit;
+  assert.deepEqual(fixed, record.commit, '查询接口给的固定提交与运行记录里的一致');
   const rebuilt = page.session.runtime.createViewRuntime();
   rebuilt.restoreSurfaceView(page.session.getCommittedSurface(ready.surfaceId)!.view);
   for (const frame of lost.frames)
@@ -185,7 +200,7 @@ test('传输丢失 done：服务端已提交但客户端不采信——报告失
       assert.equal(rebuilt.dispatchChecked(JSON.parse(frame.data)).ok, true);
   const view = rebuilt.getSurfaceView(ready.surfaceId);
   assert.ok(view !== undefined);
-  assert.equal(page.session.recover({ view, commit: record.commit }).status, 'committed');
+  assert.equal(page.session.recover({ view, commit: fixed }).status, 'committed');
   assert.equal(
     page.session.getSurface(ready.surfaceId)?.actionOpen,
     true,

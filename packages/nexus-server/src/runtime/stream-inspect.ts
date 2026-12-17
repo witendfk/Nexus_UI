@@ -1,25 +1,78 @@
-import { validateNexusProfileMessage, validateProtocolMessage } from '@nexus-ui/core';
+import {
+  NEXUS_SESSION_DIAGNOSTIC_LIMIT,
+  toA2UIErrorMessage,
+  validateNexusProfileMessage,
+  validateProtocolMessage,
+  type A2UIError,
+  type A2UIErrorMessage,
+} from '@nexus-ui/core';
 import {
   createAgentStreamState,
   validateAgentStreamFinalDetailed,
   validateAgentStreamMessageDetailed,
   type AgentSequenceOptions,
   type AgentStreamState,
+  type AgentStreamValidationIssue,
 } from '../agent/agent-guard.js';
 
 /** A rejected candidate: boundaryCode carries the protocol/profile diagnostics code. */
 export class AgentCandidateError extends Error {
   readonly boundaryCode?: string;
   readonly diagnostics?: readonly unknown[];
+  /**
+   * 官方 A2UI `error` 消息（S6.4）：由校验产生的拒绝才有，宿主原样转回给 Agent
+   * 供其自纠。`diagnostics` 面向会话诊断，这个面向 Agent，两者出自同一次拒绝。
+   */
+  readonly a2uiError?: A2UIErrorMessage;
 
   constructor(
     message: string,
-    extra?: { boundaryCode?: string; diagnostics?: readonly unknown[] },
+    extra?: {
+      boundaryCode?: string;
+      diagnostics?: readonly unknown[];
+      a2uiError?: A2UIErrorMessage;
+    },
   ) {
     super(message);
     if (extra?.boundaryCode) this.boundaryCode = extra.boundaryCode;
     if (extra?.diagnostics) this.diagnostics = extra.diagnostics;
+    if (extra?.a2uiError) this.a2uiError = extra.a2uiError;
   }
+}
+
+/** 一次校验拒绝：错误记录、会话诊断与官方 error 消息出自同一处。 */
+function candidateError(
+  error: A2UIError,
+  sequence: AgentSequenceOptions,
+  diagnostics?: readonly unknown[],
+): AgentCandidateError {
+  return new AgentCandidateError(error.message, {
+    boundaryCode: error.code,
+    diagnostics,
+    // 文本按 Session 诊断上限截断，与 error 事件的 message 同一口径。
+    a2uiError: toA2UIErrorMessage(
+      { ...error, message: error.message.slice(0, NEXUS_SESSION_DIAGNOSTIC_LIMIT) },
+      sequence.surfaceId,
+    ),
+  });
+}
+
+function issueError(
+  issue: AgentStreamValidationIssue,
+  sequence: AgentSequenceOptions,
+): AgentCandidateError {
+  const path = issue.path;
+  return candidateError(
+    {
+      message: issue.message,
+      code: issue.boundaryCode,
+      category: issue.category,
+      surfaceId: sequence.surfaceId,
+      ...(path === undefined ? {} : { path }),
+    },
+    sequence,
+    issue.diagnostics,
+  );
 }
 
 export interface InspectedCandidate {
@@ -41,21 +94,16 @@ export function inspectCandidate(
 ): InspectedCandidate {
   const protocolResult = validateProtocolMessage(candidate);
   if (!protocolResult.ok || !protocolResult.message) {
-    throw new AgentCandidateError(protocolResult.error?.message ?? 'A2UI 消息结构非法', {
-      boundaryCode: protocolResult.error?.code,
-    });
+    throw candidateError(protocolResult.error ?? { message: 'A2UI 消息结构非法' }, sequence);
   }
   const profileError = validateNexusProfileMessage(protocolResult.message);
   if (profileError) {
-    throw new AgentCandidateError(profileError.message, { boundaryCode: profileError.code });
+    throw candidateError(profileError, sequence);
   }
   const message = protocolResult.message;
   const sequenceIssue = validateAgentStreamMessageDetailed(message, index, sequence, state);
   if (sequenceIssue) {
-    throw new AgentCandidateError(sequenceIssue.message, {
-      boundaryCode: sequenceIssue.boundaryCode,
-      diagnostics: sequenceIssue.diagnostics,
-    });
+    throw issueError(sequenceIssue, sequence);
   }
   let hasRootUpdate = false;
   if (
@@ -80,10 +128,7 @@ export function finalizeCandidates(
   if (!hasRoot) throw new Error('生成流必须包含 id 为 root 的组件');
   const finalIssue = validateAgentStreamFinalDetailed(sequence, state);
   if (finalIssue) {
-    throw new AgentCandidateError(finalIssue.message, {
-      boundaryCode: finalIssue.boundaryCode,
-      diagnostics: finalIssue.diagnostics,
-    });
+    throw issueError(finalIssue, sequence);
   }
 }
 

@@ -9,8 +9,13 @@
  */
 
 import { CATALOG_CONTRACT_VERSION } from '../catalog/index.js';
-import type { A2UIError, A2UIMessage } from '../protocol/index.js';
-import { validateProtocolMessage } from '../protocol/index.js';
+import type {
+  A2UIError,
+  A2UIErrorDetail,
+  A2UIErrorMessage,
+  A2UIMessage,
+} from '../protocol/index.js';
+import { PROTOCOL_VERSION, validateProtocolMessage } from '../protocol/index.js';
 import { NEXUS_SESSION_VERSION, parseSurfaceCommit, type NexusSurfaceCommit } from './index.js';
 
 /**
@@ -89,6 +94,11 @@ export interface NexusSessionErrorEvent {
   readonly actionId?: string;
   /** 身份/基准准备完成前的失败：唯一 error，无 start；只能确定未提交。 */
   readonly beforeStart?: true;
+  /**
+   * 官方 A2UI `error` 消息（S6.4）：Agent 输出被校验拒绝时出现，宿主原样转回
+   * 给 Agent 供其自纠。运行、准入、传输类的失败不带。
+   */
+  readonly a2uiError?: A2UIErrorMessage;
 }
 
 /** 进程内事件形状；wire 上 `message` 的 data 是裸 A2UI 信封，`done` 是裸 commit。 */
@@ -277,6 +287,13 @@ function parseError(data: Record<string, unknown>): ParseSessionResult {
   if (!diagnostics.ok) {
     return { ok: false, error: { code: 'PROTOCOL_INVALID', message: diagnostics.message } };
   }
+  const a2uiError = parseA2uiError(data.a2uiError);
+  if (!a2uiError.ok) {
+    return {
+      ok: false,
+      error: { code: 'PROTOCOL_INVALID', message: a2uiError.message },
+    };
+  }
   return {
     ok: true,
     event: {
@@ -292,8 +309,48 @@ function parseError(data: Record<string, unknown>): ParseSessionResult {
       ...(diagnostics.diagnostics ? { diagnostics: diagnostics.diagnostics } : {}),
       ...(data.actionId === undefined ? {} : { actionId: data.actionId }),
       ...(data.beforeStart === true ? { beforeStart: true } : {}),
+      ...(a2uiError.message ? { a2uiError: a2uiError.message } : {}),
     },
   };
+}
+
+/**
+ * `a2uiError` 的形状（S6.4）：官方 client-to-server `error` 消息。`VALIDATION_FAILED`
+ * 必带 JSON Pointer 形式的 `path`；其余错误码的 `path` 可省略，带时同样必须是
+ * JSON Pointer。只保留官方四个字段，文本截断到诊断上限；省略即合法（非校验类失败）。
+ */
+function parseA2uiError(
+  value: unknown,
+): { ok: true; message?: A2UIErrorMessage } | { ok: false; message: string } {
+  if (value === undefined) return { ok: true };
+  const invalid = (detail: string) => ({
+    ok: false as const,
+    message: `error 事件 a2uiError ${detail}`,
+  });
+  if (!isPlainObject(value) || value.version !== PROTOCOL_VERSION || !isPlainObject(value.error)) {
+    return invalid('必须是 v0.9 的 { version, error } 消息');
+  }
+  const error = value.error;
+  if (typeof error.code !== 'string' || error.code.length === 0) return invalid('缺少 error.code');
+  if (error.code === 'VALIDATION_FAILED' && !isJsonPointer(error.path)) {
+    return invalid('VALIDATION_FAILED 必须带 JSON Pointer 形式的 error.path');
+  }
+  if (error.path !== undefined && !isJsonPointer(error.path)) {
+    return invalid('error.path 必须是 JSON Pointer');
+  }
+  if (typeof error.surfaceId !== 'string') return invalid('缺少 error.surfaceId');
+  if (typeof error.message !== 'string') return invalid('缺少 error.message');
+  const detail: A2UIErrorDetail = {
+    code: error.code,
+    surfaceId: error.surfaceId,
+    ...(isJsonPointer(error.path) ? { path: error.path } : {}),
+    message: error.message.slice(0, NEXUS_SESSION_DIAGNOSTIC_LIMIT),
+  };
+  return { ok: true, message: { version: PROTOCOL_VERSION, error: detail } };
+}
+
+function isJsonPointer(value: unknown): value is string {
+  return typeof value === 'string' && value.startsWith('/');
 }
 
 /**

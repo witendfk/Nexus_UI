@@ -1,6 +1,16 @@
-import type { A2UIErrorCode, A2UIMessage, Component } from '@nexus-ui/core';
-import type { CatalogRegistry } from '@nexus-ui/core';
-import { applyDataModelUpdate } from '@nexus-ui/core';
+import type { A2UIErrorCategory, A2UIErrorCode, A2UIMessage, Component } from '@nexus-ui/core';
+import type { CatalogDefinition, CatalogRegistry } from '@nexus-ui/core';
+import {
+  IN_PROGRESS_TOPOLOGY,
+  STRICT_TOPOLOGY,
+  applyDataModelUpdate,
+  diagnosticPathToPointer,
+  topologyIssueCategory,
+  topologyIssuePointer,
+  validateComponentTopology,
+  validateThemeDiagnostics,
+  validateTurnTopology,
+} from '@nexus-ui/core';
 import type { ComponentSchemaDiagnostic } from '@nexus-ui/core';
 import { resolveAgentPolicy, type AgentPolicy } from './policy/index.js';
 
@@ -31,7 +41,21 @@ function getMessageInfo(message: A2UIMessage): { key: string; surfaceId: string 
   return { key: 'deleteSurface', surfaceId: message.deleteSurface.surfaceId };
 }
 
-interface AgentSequenceValidationIssue {
+/**
+ * 拒绝的位置信息（S6.4）：`path` 是消息载荷内的 JSON Pointer（官方 `error.path`
+ * 的口径），`category` 是官方错误分类；定位不到或分类由边界码可推断时省略。
+ */
+interface IssueLocation {
+  readonly path?: string;
+  readonly category?: A2UIErrorCategory;
+}
+
+const at = (path: string | undefined, category?: A2UIErrorCategory): IssueLocation => ({
+  ...(path === undefined ? {} : { path }),
+  ...(category === undefined ? {} : { category }),
+});
+
+interface AgentSequenceValidationIssue extends IssueLocation {
   readonly message: string;
   readonly boundaryCode?: A2UIErrorCode;
 }
@@ -58,6 +82,7 @@ function validateAgentSequenceDetailed(
     return {
       boundaryCode: 'LIFECYCLE_INVALID',
       message: `消息 surfaceId 必须保持为 ${surfaceId}`,
+      ...at('/surfaceId', 'integrity'),
     };
   }
   const catalog = registry.get(catalogId);
@@ -65,6 +90,7 @@ function validateAgentSequenceDetailed(
     return {
       boundaryCode: 'CATALOG_UNSUPPORTED',
       message: `Agent catalog 未注册: ${catalogId}`,
+      ...at('/catalogId', 'catalog'),
     };
   }
 
@@ -72,37 +98,52 @@ function validateAgentSequenceDetailed(
     return {
       boundaryCode: 'LIFECYCLE_INVALID',
       message: `createSurface.catalogId 必须保持为 ${catalogId}`,
+      ...at('/catalogId', 'integrity'),
     };
   }
   if ('updateComponents' in message) {
-    for (const component of message.updateComponents.components) {
+    for (const [componentIndex, component] of message.updateComponents.components.entries()) {
+      const location = (field = ''): IssueLocation => at(`/components/${componentIndex}${field}`);
       if (catalog.components[component.component] === undefined) {
         return {
           boundaryCode: 'CATALOG_UNSUPPORTED',
           message: `当前 Agent 线不支持组件: ${String(component.component)}`,
+          ...location(),
         };
       }
       const capabilityError = registry.getComponentDiagnostics(catalogId, component)[0];
       if (capabilityError) {
+        // 诊断路径是 `<组件类型>.<字段路径>`：去掉类型名接到本条消息的第几个组件上。
+        const field = diagnosticPathToPointer(capabilityError.path, 1) ?? '';
         return {
           boundaryCode: 'CATALOG_UNSUPPORTED',
           message: capabilityError.message,
+          ...location(field),
         };
       }
 
       const componentPolicyError = resolvedPolicy.validateComponent(component, policyContext);
       if (componentPolicyError) {
-        return { boundaryCode: 'POLICY_REJECTED', message: componentPolicyError };
+        return {
+          boundaryCode: 'POLICY_REJECTED',
+          message: componentPolicyError,
+          ...location(),
+        };
       }
       const mediaPolicyError = resolvedPolicy.validateLiteralMedia(component, policyContext);
       if (mediaPolicyError) {
-        return { boundaryCode: 'POLICY_REJECTED', message: mediaPolicyError };
+        return {
+          boundaryCode: 'POLICY_REJECTED',
+          message: mediaPolicyError,
+          ...location(),
+        };
       }
       const actionName = component.action?.event?.name;
       if (actionName !== undefined && !supportedActions.includes(actionName)) {
         return {
           boundaryCode: 'CATALOG_UNSUPPORTED',
           message: `当前 Agent 线不支持 action: ${actionName}`,
+          ...location('/action/event/name'),
         };
       }
       // Action-mount capability becomes a declarative Catalog v2 concern (SPEC §4);
@@ -144,12 +185,14 @@ export function validateAgentSequence(
 
 export interface AgentStreamState {
   componentsById: Map<string, Component>;
+  /** 本次运行新增或替换的组件 id：收尾的可达性检查只查它们（S6.3）。 */
+  changedIds: Set<string>;
   dataModel: unknown;
   hasRoot: boolean;
   hasBasicMedia: Record<'Image' | 'Video' | 'AudioPlayer', boolean>;
 }
 
-export interface AgentStreamValidationIssue {
+export interface AgentStreamValidationIssue extends IssueLocation {
   readonly message: string;
   readonly boundaryCode?: A2UIErrorCode;
   readonly diagnostics?: readonly ComponentSchemaDiagnostic[];
@@ -162,6 +205,7 @@ export function createAgentStreamState(sequence?: AgentSequenceOptions): AgentSt
     ),
     dataModel: structuredClone(sequence?.initialState?.dataModel),
     hasRoot: false,
+    changedIds: new Set(),
     hasBasicMedia: { Image: false, Video: false, AudioPlayer: false },
   };
 }
@@ -185,14 +229,24 @@ function formatDiagnostics(diagnostics: readonly ComponentSchemaDiagnostic[]): s
   return diagnostics.map((diagnostic) => diagnostic.message).join('; ');
 }
 
+/** 当前宿主 Catalog 的组件声明：结构校验据此找出声明为组件引用的字段。 */
+function declarationsOf(
+  sequence: AgentSequenceOptions,
+): CatalogDefinition['components'] | undefined {
+  return sequence.registry.get(sequence.catalogId)?.components;
+}
+
 function createIssue(
   message: string,
   diagnostics: readonly ComponentSchemaDiagnostic[] = [],
   boundaryCode?: A2UIErrorCode,
+  location: IssueLocation = {},
 ): AgentStreamValidationIssue {
   return {
     ...(boundaryCode === undefined ? {} : { boundaryCode }),
     ...(diagnostics.length > 0 ? { diagnostics } : {}),
+    ...(location.path === undefined ? {} : { path: location.path }),
+    ...(location.category === undefined ? {} : { category: location.category }),
     message,
   };
 }
@@ -216,22 +270,76 @@ export function validateAgentStreamMessageDetailed(
   };
   const sequenceError = validateAgentSequenceDetailed(message, index, sequence);
 
+  // 主题按 Catalog 声明的 theme schema 做字面值校验；Catalog 没声明就不校验（S6.3）。
+  if ('createSurface' in message) {
+    const definition = sequence.registry.get(sequence.catalogId);
+    const themeDiagnostics =
+      definition && message.createSurface.theme !== undefined
+        ? validateThemeDiagnostics(definition, message.createSurface.theme)
+        : [];
+    if (themeDiagnostics.length > 0) {
+      // 主题诊断路径是 `theme.<字段>`；载荷内的位置去掉前缀（官方：/theme/primaryColor）。
+      const field = diagnosticPathToPointer(themeDiagnostics[0].path, 1);
+      return {
+        message: `createSurface.theme 不符合 Catalog 的 theme schema: ${formatDiagnostics(themeDiagnostics)}`,
+        diagnostics: themeDiagnostics,
+        ...at(field === undefined ? '/theme' : `/theme${field}`),
+      };
+    }
+  }
+
   if ('updateComponents' in message) {
     const nextComponents = new Map(state.componentsById);
+    const changedIds = new Set(state.changedIds);
     for (const component of message.updateComponents.components) {
       nextComponents.set(component.id, component);
+      changedIds.add(component.id);
     }
     const components = [...nextComponents.values()];
 
     const catalogDiagnostics = collectCatalogDiagnostics(components, state.dataModel, sequence);
     if (sequenceError) {
-      return createIssue(sequenceError.message, catalogDiagnostics, sequenceError.boundaryCode);
+      return createIssue(
+        sequenceError.message,
+        catalogDiagnostics,
+        sequenceError.boundaryCode,
+        sequenceError,
+      );
     }
     if (catalogDiagnostics.length > 0) {
+      // 位置：出问题的组件在本条消息里时给出它的序号与字段；是更早的组件则定位不到。
+      let location: IssueLocation = {};
+      for (const [index, component] of message.updateComponents.components.entries()) {
+        const own = sequence.registry.getComponentDiagnostics(
+          sequence.catalogId,
+          component,
+          state.dataModel,
+        );
+        if (own.length > 0) {
+          location = at(`/components/${index}${diagnosticPathToPointer(own[0].path, 1) ?? ''}`);
+          break;
+        }
+      }
       return {
         message: formatDiagnostics(catalogDiagnostics),
         diagnostics: catalogDiagnostics,
+        ...location,
       };
+    }
+
+    // 结构校验（S6.3）：流式进行中允许子组件与 root 晚于引用它们的组件到达，
+    // 引用成环与嵌套深度当场拒绝；缺 root、悬空引用与孤儿留到收尾的完整检查。
+    const topologyIssue = validateComponentTopology(
+      nextComponents.values(),
+      IN_PROGRESS_TOPOLOGY,
+      declarationsOf(sequence),
+    );
+    if (topologyIssue) {
+      return createIssue(`组件结构非法：${topologyIssue.message}`, undefined, 'PROTOCOL_INVALID', {
+        category: topologyIssueCategory(topologyIssue.kind),
+        // 出问题的组件是更早消息里的组件时定位不到，path 省略。
+        ...at(topologyIssuePointer(topologyIssue, message.updateComponents.components)),
+      });
     }
 
     for (const component of components) {
@@ -267,6 +375,7 @@ export function validateAgentStreamMessageDetailed(
     }
 
     state.componentsById = nextComponents;
+    state.changedIds = changedIds;
     state.hasRoot = hasRoot;
     state.hasBasicMedia = hasBasicMedia;
     return null;
@@ -280,7 +389,12 @@ export function validateAgentStreamMessageDetailed(
       sequence,
     );
     if (sequenceError) {
-      return createIssue(sequenceError.message, catalogDiagnostics, sequenceError.boundaryCode);
+      return createIssue(
+        sequenceError.message,
+        catalogDiagnostics,
+        sequenceError.boundaryCode,
+        sequenceError,
+      );
     }
     if (catalogDiagnostics.length > 0) {
       return {
@@ -301,7 +415,7 @@ export function validateAgentStreamMessageDetailed(
   }
 
   if (sequenceError) {
-    return createIssue(sequenceError.message, undefined, sequenceError.boundaryCode);
+    return createIssue(sequenceError.message, undefined, sequenceError.boundaryCode, sequenceError);
   }
   return null;
 }
@@ -327,7 +441,25 @@ export function validateAgentStreamFinalDetailed(
   sequence: AgentSequenceOptions,
   state: AgentStreamState,
 ): AgentStreamValidationIssue | null {
-  if (sequence.kind !== 'generate' || !state.hasRoot) return null;
+  // 收尾按完整的树检查（S6.3）：有 root、引用都存在、没有环、深度不超限，并且
+  // 本次运行新增或替换的组件都从 root 可达。被这次运行改写父节点而掉出树的旧组件
+  // 是合法残留（协议没有删除单个组件的消息）。生成流与 action 流同一口径——
+  // action 流的结果是已提交组件加本次补丁。
+  const topologyIssue = validateTurnTopology(
+    state.componentsById.values(),
+    state.changedIds,
+    STRICT_TOPOLOGY,
+    declarationsOf(sequence),
+  );
+  if (topologyIssue) {
+    // 收尾查的是整棵树，出问题的组件不一定在某一条消息里：只给分类，不给位置。
+    return {
+      boundaryCode: 'PROTOCOL_INVALID',
+      message: `组件结构非法：${topologyIssue.message}`,
+      category: topologyIssueCategory(topologyIssue.kind),
+    };
+  }
+  if (sequence.kind !== 'generate') return null;
   const policyContext = {
     kind: sequence.kind,
     surfaceId: sequence.surfaceId,

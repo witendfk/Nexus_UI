@@ -126,6 +126,13 @@ describe('normalizeJsonPointer / createEditablePathWhitelist（可信装配配�
     assert.throws(() => normalizeJsonPointer('/a~'), /非法转义/);
   });
 
+  it('空段折叠：带斜杠的写法归到同一规范形（S6.2）', () => {
+    assert.equal(normalizeJsonPointer('/profile/'), '/profile');
+    assert.equal(normalizeJsonPointer('//profile///name//'), '/profile/name');
+    assert.throws(() => createEditablePathWhitelist(['/a', '/a/']), /重复/);
+    assert.throws(() => normalizeJsonPointer('//'), /空串根指针/);
+  });
+
   it('白名单规范化后重复即配置错误；嵌套重叠合法；非数组抛错', () => {
     assert.throws(() => createEditablePathWhitelist(['/a', '/a']), /重复/);
     assert.doesNotThrow(() => createEditablePathWhitelist(['/profile', '/profile/name']));
@@ -387,6 +394,36 @@ describe('admitAction：浏览器输入整批校验', () => {
         `order ${index}`,
       );
     }
+  });
+
+  it('同一目标的两种写法按规范形视为同一路径：白名单命中、同批冲突（S6.2）', () => {
+    const slashed = snapshotOf(
+      [
+        RATING,
+        { id: 'r2', component: 'RatingInput', score: { path: '/score/' } },
+      ] as unknown as Component[],
+      { score: 3 },
+    );
+    const one = admit(
+      slashed,
+      {
+        ...base,
+        nexus: strictNexus({ inputs: [{ componentId: 'r2', property: 'score', value: 4 }] }),
+      },
+      ['/score'],
+    );
+    assert.equal(one.ok, true, one.ok ? '' : one.message);
+    assert.deepEqual(one.inputWrites, [{ path: '/score', value: 4 }]);
+    const both = admit(slashed, {
+      ...base,
+      nexus: strictNexus({
+        inputs: [
+          { componentId: 'r1', property: 'score', value: 4 },
+          { componentId: 'r2', property: 'score', value: 5 },
+        ],
+      }),
+    });
+    assert.equal((both as { code: string }).code, 'input-conflict');
   });
 
   it('未变化输入幂等合法（普通写回）', () => {

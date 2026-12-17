@@ -40,8 +40,9 @@ function inputRuntime(maxDataModelBytes: number): A2UIRuntime {
 
 /**
  * S4.0 core 直调用资源边界（CURRENT S4 入口项；S2 报告 P3 挂账的修复）：
- * - 两条写路径（协议 setValueAtPath/removeAtPath 与输入 setStrictPath）对数组
- *   越界下标一律确定性拒绝，不稀疏扩长、不用空洞填充；合法下标行为不变；
+ * - 写路径（协议 setValueAtPath 与输入 setStrictPath）对数组越界下标一律确定性
+ *   拒绝，不稀疏扩长、不用空洞填充；合法下标行为不变；
+ * - 删除（removeAtPath）遇到越界下标不改动模型，界内删除保留长度；
  * - 数据模型字节与单 surface 组件数量有显式上限：超限整条消息拒绝（状态不变）、
  *   本地输入写回超限返回 false；非法配置构造时抛错。
  * 证伪口径：移除对应保护后拒绝断言失败；合法对照先证明声明与写路径前置可通过。
@@ -56,8 +57,11 @@ describe('S4.0 · 写路径数组越界确定性拒绝', () => {
     expect(model).to.deep.equal({ tags: ['a', 'b'] });
   });
 
-  it('removeAtPath 越界下标抛错；界内删除保留长度', () => {
-    expect(() => removeAtPath(model, '/tags/9')).to.throw(/数组下标越界/);
+  it('removeAtPath 越界下标不改动模型；界内删除保留长度', () => {
+    // 对照先成立：同一个越界下标在写入路径上被拒绝，删除才是无操作。
+    expect(() => setValueAtPath(model, '/tags/9', 'x')).to.throw(/数组下标越界/);
+    expect(removeAtPath(model, '/tags/9')).to.deep.equal({ tags: ['a', 'b'] });
+    expect(model).to.deep.equal({ tags: ['a', 'b'] });
     const next = removeAtPath(model, '/tags/1');
     expect((next as { tags: unknown[] }).tags).to.deep.equal(['a', undefined]);
     expect((next as { tags: unknown[] }).tags).to.have.length(2);

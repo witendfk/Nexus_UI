@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as publicApi from '@nexus-ui/server';
 import { distStatus } from '../../../scripts/release/dist-snapshot.mjs';
 
 const PACKAGE_DIR = fileURLToPath(new URL('../', import.meta.url));
+const MANIFEST = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+  version: string;
+};
 // S3.2 迁移：新增运行时句柄契约导出。类型导出在 Object.keys 快照中不可见，
 // 以 type-only 再导出在 typecheck 时锚定其存在于公开入口。
 export type {
@@ -90,7 +94,8 @@ describe('server host-assembly public API surface', () => {
   });
 
   it('marks the limited assembly API without starting the reference server', () => {
-    assert.equal(publicApi.VERSION, '0.1.0');
+    // 版本常量与 package.json 是同一个值：改了一处没改另一处时在这里失败。
+    assert.equal(publicApi.VERSION, MANIFEST.version);
     assert.equal(publicApi.SERVER_API_VERSION, 1);
     assert.equal(publicApi.NEXUS_RUN_ID_HEADER, 'X-Nexus-Run-Id');
   });

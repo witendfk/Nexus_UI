@@ -18,6 +18,7 @@ import { buildTree } from '../render/index.js';
 import { validateRenderLimits } from '../render/limits.js';
 import { buildActionEvent } from '../action/index.js';
 import { validateNexusProfileMessage, validateProtocolMessage } from '../protocol/validator.js';
+import { diagnosticPathToPointer } from '../protocol/errors.js';
 import type {
   A2UIDiagnostic,
   A2UIError,
@@ -32,8 +33,27 @@ import {
   DataModelResourceLimitError,
   isUnsafeDataPath,
 } from '../dataModel/index.js';
-import type { CatalogRegistry, ComponentSchemaDiagnostic } from '../catalog/index.js';
-import { isDataBinding, validateInputValueDiagnostics } from '../catalog/index.js';
+import type {
+  CatalogComponentDeclaration,
+  CatalogRegistry,
+  ComponentSchemaDiagnostic,
+} from '../catalog/index.js';
+import {
+  isDataBinding,
+  validateInputValueDiagnostics,
+  validateThemeDiagnostics,
+} from '../catalog/index.js';
+import {
+  IN_PROGRESS_TOPOLOGY,
+  STRICT_TOPOLOGY,
+  assertTopologyConfig,
+  topologyIssueCategory,
+  topologyIssuePointer,
+  validateComponentTopology,
+  validateTurnTopology,
+  type TopologyConfig,
+  type TopologyIssue,
+} from '../catalog/topology.js';
 import { getFirstFailedCheck } from '../checks/index.js';
 import type { NexusActionInput } from '../session/index.js';
 
@@ -102,6 +122,14 @@ export interface RuntimeOptions {
    * maxNodes 同量级）。updateComponents 超限整条消息拒绝，状态不变。
    */
   maxComponentsPerSurface?: number;
+  /**
+   * 组件结构校验的开关（S6.3），字段名与语义同官方 `ValidationConfig` 的拓扑部分。
+   * 省略的项按严格处理；整个选项省略时是流式进行中的口径（`IN_PROGRESS_TOPOLOGY`）：
+   * 子组件与 root 可以晚于引用它们的组件到达，但引用成环与嵌套深度（默认 50）
+   * 在每条 `updateComponents` 上当场拒绝。收尾用 `checkSurfaceTopology` 按完整的树检查。
+   * 非法配置构造时抛错。
+   */
+  validationConfig?: TopologyConfig;
 }
 
 /** 单 surface 完整视图快照（S4.1.2-A）：出界深拷贝，恢复时整体验重验。 */
@@ -149,6 +177,11 @@ export class A2UIRuntime {
    * S4 client 经 getLatestInputs 读取后组装 action 请求。
    */
   private readonly latestInputs = new Map<string, Map<string, InputDraft>>();
+  /**
+   * [S6.3] 每个 surface 上「上次收尾检查以来新增或替换的组件 id」。收尾的可达性
+   * 检查只查这些组件；被改写父节点而掉出树的旧组件是合法残留。
+   */
+  private readonly uncheckedComponents = new Map<string, Set<string>>();
   /** 草稿代次计数器（runtime 实例内单调递增）。 */
   private nextInputDraftSerial = 0;
   /** runtime 实例标识：草稿快照只与创建它的实例配合确认。 */
@@ -170,6 +203,7 @@ export class A2UIRuntime {
     ) {
       throw new Error('maxComponentsPerSurface 必须是正安全整数');
     }
+    if (options.validationConfig !== undefined) assertTopologyConfig(options.validationConfig);
     this.options = { ...options };
     // [S4.1.2-A] 内部订阅一次 store：按 surface 比较引用，只通知有专属订阅且
     // 该 surface 确实发生变化的监听器；同步失效稳定快照缓存。
@@ -380,13 +414,25 @@ export class A2UIRuntime {
       componentMap.set(component.id, component);
     }
     if (!componentMap.has('root')) throw new Error('恢复视图缺少 id 为 root 的组件');
-    validateReferences(componentMap);
+    // 完整视图的 root、引用、环与深度必须合法。可达性不在这里查：已提交的视图
+    // 允许带着被改写父节点而掉出树的旧组件（协议没有删除单个组件的消息）。
+    const topologyIssue = validateTurnTopology(
+      componentMap.values(),
+      [],
+      STRICT_TOPOLOGY,
+      this.options.catalogRegistry?.get(catalogId)?.components,
+    );
+    if (topologyIssue) throw new Error(`恢复视图组件结构非法：${topologyIssue.message}`);
     const registry = this.options.catalogRegistry;
     if (registry) {
       if (!registry.has(catalogId)) throw new Error(`恢复快照的 Catalog 未注册: ${catalogId}`);
-      const diagnostics = components.flatMap((component) =>
-        registry.getComponentDiagnostics(catalogId, component, owned.dataModel),
-      );
+      const definition = registry.require(catalogId);
+      const diagnostics = [
+        ...components.flatMap((component) =>
+          registry.getComponentDiagnostics(catalogId, component, owned.dataModel),
+        ),
+        ...validateThemeDiagnostics(definition, owned.theme),
+      ];
       if (diagnostics.length)
         throw new Error(`恢复视图未通过 Catalog 校验: ${formatDiagnostics(diagnostics)}`);
     }
@@ -395,6 +441,8 @@ export class A2UIRuntime {
 
   private publishView(view: SurfaceViewSnapshot): void {
     this.viewCache.delete(view.surfaceId);
+    // 恢复的是已检查过的完整视图：之后的收尾检查只看恢复以后新增或替换的组件。
+    this.uncheckedComponents.set(view.surfaceId, new Set());
     this.store.getState().replaceSurfaceView({
       ...view,
       components: Object.fromEntries(view.components.map((component) => [component.id, component])),
@@ -749,15 +797,79 @@ export class A2UIRuntime {
     }
   }
 
-  private getLifecycleError(
-    message: A2UIMessage,
-    surfaceId: string,
-  ): { code: 'LIFECYCLE_INVALID'; message: string } | null {
+  private getLifecycleError(message: A2UIMessage, surfaceId: string): A2UIError | null {
     const exists = Object.prototype.hasOwnProperty.call(this.store.getState().surfaces, surfaceId);
+    // 官方把 surface 已存在、不存在归 INTEGRITY_ERROR。
+    const base = { code: 'LIFECYCLE_INVALID' as const, category: 'integrity' as const, surfaceId };
     if ('createSurface' in message) {
-      return exists ? { code: 'LIFECYCLE_INVALID', message: `Surface 已存在: ${surfaceId}` } : null;
+      return exists ? { ...base, message: `Surface 已存在: ${surfaceId}` } : null;
     }
-    return exists ? null : { code: 'LIFECYCLE_INVALID', message: `Surface 尚未创建: ${surfaceId}` };
+    return exists ? null : { ...base, message: `Surface 尚未创建: ${surfaceId}` };
+  }
+
+  /**
+   * 收尾的结构检查（S6.3）：root、引用、环与深度按整棵树核对；可达性只查上次
+   * 检查以来新增或替换的组件——它们必须从 root 可达。被改写父节点而掉出树的旧组件
+   * 是合法残留。返回第一个问题；没有问题返回 null。宿主在 Agent 一轮流式结束后
+   * 调用它，决定这份结果是否完整；通过后再次调用只查此后变更的组件。
+   * 每条消息上的进行中检查见 `RuntimeOptions.validationConfig`。
+   */
+  checkSurfaceTopology(
+    surfaceId: string,
+    config: TopologyConfig = STRICT_TOPOLOGY,
+  ): TopologyIssue | null {
+    assertTopologyConfig(config);
+    const state = this.store.getState();
+    const issue = validateTurnTopology(
+      Object.values(state.componentsBySurface[surfaceId] ?? {}),
+      this.uncheckedComponents.get(surfaceId) ?? [],
+      config,
+      this.declarationsOf(surfaceId),
+    );
+    // 通过后这些组件算已检查；没通过则留着，修好后下一次检查仍然覆盖它们。
+    if (!issue) this.uncheckedComponents.set(surfaceId, new Set());
+    return issue;
+  }
+
+  /** 当前宿主 Catalog 的组件声明：结构校验据此找出声明为组件引用的字段。 */
+  private declarationsOf(
+    surfaceId: string,
+  ): Readonly<Record<string, CatalogComponentDeclaration>> | undefined {
+    const registry = this.options.catalogRegistry;
+    const catalogId = this.store.getState().surfaces[surfaceId]?.catalogId;
+    return registry && catalogId ? registry.get(catalogId)?.components : undefined;
+  }
+
+  /**
+   * 组件结构校验（S6.3）：按 `validationConfig` 检查这条消息应用后的组件表。
+   * 默认是流式进行中的口径——子组件与 root 可以晚到，但引用成环与嵌套深度当场
+   * 拒绝。surface 尚不存在时交给生命周期检查去拒绝，这里不重复报错。
+   */
+  private getTopologyIssue(message: A2UIMessage): A2UIError | null {
+    if (!('updateComponents' in message)) return null;
+    const surfaceId = message.updateComponents.surfaceId;
+    const state = this.store.getState();
+    if (!state.surfaces[surfaceId]) return null;
+    const candidate = { ...state.componentsBySurface[surfaceId] };
+    for (const component of message.updateComponents.components) {
+      candidate[component.id] = component;
+    }
+    const incoming = message.updateComponents.components;
+    const issue = validateComponentTopology(
+      Object.values(candidate),
+      this.options.validationConfig ?? IN_PROGRESS_TOPOLOGY,
+      this.declarationsOf(surfaceId),
+    );
+    if (!issue) return null;
+    // 出问题的组件不在本条消息里（引用了更早的组件）时定位不到，path 省略。
+    const path = topologyIssuePointer(issue, incoming);
+    return {
+      code: 'PROTOCOL_INVALID',
+      message: `组件结构非法：${issue.message}`,
+      surfaceId,
+      category: topologyIssueCategory(issue.kind),
+      ...(path === undefined ? {} : { path }),
+    };
   }
 
   /**
@@ -766,19 +878,44 @@ export class A2UIRuntime {
    * 保证同一 chunk 内的后续消息继续处理。
    */
   private getCatalogIssue(message: A2UIMessage): A2UIError | null {
+    const topologyError = this.getTopologyIssue(message);
+    if (topologyError) return topologyError;
     const registry = this.options.catalogRegistry;
     if (!registry) return null;
 
     try {
       if ('createSurface' in message) {
         const catalogId = message.createSurface.catalogId;
-        return registry.has(catalogId)
-          ? null
-          : { code: 'CATALOG_UNSUPPORTED', message: `Agent catalog 未注册: ${catalogId}` };
+        if (!registry.has(catalogId)) {
+          return {
+            code: 'CATALOG_UNSUPPORTED',
+            message: `Agent catalog 未注册: ${catalogId}`,
+            surfaceId: message.createSurface.surfaceId,
+            category: 'catalog',
+            path: '/catalogId',
+          };
+        }
+        // 主题按 Catalog 声明的 theme schema 做字面值校验；没声明就不校验（S6.3）。
+        const definition = registry.get(catalogId);
+        const diagnostics =
+          definition && message.createSurface.theme !== undefined
+            ? validateThemeDiagnostics(definition, message.createSurface.theme)
+            : [];
+        if (diagnostics.length === 0) return null;
+        // 主题诊断的逻辑路径是 `theme.<字段>`；载荷内的位置去掉 `theme` 前缀。
+        const field = diagnosticPathToPointer(diagnostics[0].path, 1);
+        return {
+          code: 'CATALOG_UNSUPPORTED',
+          message: `createSurface.theme 不符合 Catalog 的 theme schema: ${formatDiagnostics(diagnostics)}`,
+          surfaceId: message.createSurface.surfaceId,
+          path: field === undefined ? '/theme' : `/theme${field}`,
+          diagnostics,
+        };
       }
 
       const state = this.store.getState();
       let diagnostics: readonly ComponentSchemaDiagnostic[] = [];
+      let location: { surfaceId: string; path?: string } | undefined;
 
       if ('updateComponents' in message) {
         const surfaceId = message.updateComponents.surfaceId;
@@ -786,9 +923,20 @@ export class A2UIRuntime {
         const catalogId = surface?.catalogId;
         if (!catalogId) return null;
         const dataModel = state.dataModelBySurface[surfaceId];
-        diagnostics = message.updateComponents.components.flatMap((component) =>
-          registry.getComponentDiagnostics(catalogId, component, dataModel),
-        );
+        const collected: ComponentSchemaDiagnostic[] = [];
+        const incoming = message.updateComponents.components;
+        let firstIndex = -1;
+        incoming.forEach((component, index) => {
+          const found = registry.getComponentDiagnostics(catalogId, component, dataModel);
+          if (found.length > 0 && firstIndex === -1) firstIndex = index;
+          collected.push(...found);
+        });
+        diagnostics = collected;
+        if (firstIndex !== -1) {
+          // 第一条诊断所在的位置：`<组件类型>.<字段路径>` 去掉类型名，落到本条消息的第几个组件。
+          const field = diagnosticPathToPointer(collected[0].path, 1);
+          location = { surfaceId, path: `/components/${firstIndex}${field ?? ''}` };
+        }
       } else if ('updateDataModel' in message) {
         const surfaceId = message.updateDataModel.surfaceId;
         const surface = state.surfaces[surfaceId];
@@ -802,11 +950,19 @@ export class A2UIRuntime {
         diagnostics = Object.values(state.componentsBySurface[surfaceId] ?? {}).flatMap(
           (component) => registry.getComponentDiagnostics(catalogId, component, nextDataModel),
         );
+        // 出问题的是已有组件在这份新模型下的绑定，消息里没有对应的字段可指，path 省略。
+        location = { surfaceId };
       }
 
-      return diagnostics.length > 0
-        ? { code: 'CATALOG_UNSUPPORTED', message: formatDiagnostics(diagnostics), diagnostics }
-        : null;
+      if (diagnostics.length === 0) return null;
+      const path = location?.path;
+      return {
+        code: 'CATALOG_UNSUPPORTED',
+        message: formatDiagnostics(diagnostics),
+        ...(location === undefined ? {} : { surfaceId: location.surfaceId }),
+        ...(path === undefined ? {} : { path }),
+        diagnostics,
+      };
     } catch (error) {
       const messageText = error instanceof Error ? error.message : String(error);
       return {
@@ -845,6 +1001,12 @@ export class A2UIRuntime {
         );
       }
       st.upsertComponents(p.surfaceId, p.components);
+      let unchecked = this.uncheckedComponents.get(p.surfaceId);
+      if (!unchecked) {
+        unchecked = new Set();
+        this.uncheckedComponents.set(p.surfaceId, unchecked);
+      }
+      for (const component of p.components) unchecked.add(component.id);
       // 在每次已接受的组件更新后清理，不能等提取时才过滤，否则替换再恢复会复活旧值。
       this.pruneLatestInputs(p.surfaceId);
       this.rerender(p.surfaceId);
@@ -862,6 +1024,7 @@ export class A2UIRuntime {
       this.rerender(p.surfaceId);
     } else {
       const p = message.deleteSurface;
+      this.uncheckedComponents.delete(p.surfaceId);
       this.removeSurfaceView(p.surfaceId);
     }
   }
@@ -996,43 +1159,5 @@ function stringifyMessage(message: unknown): string {
     return JSON.stringify(message);
   } catch {
     return '[无法序列化的 A2UI 消息]';
-  }
-}
-
-/** 完整视图引用必须存在且无环；共享子树合法，迭代 DFS 不受链深影响。 */
-function validateReferences(components: Map<string, Component>): void {
-  const edges = new Map<string, string[]>();
-  for (const component of components.values()) {
-    const refs = [
-      ...(component.children ?? []),
-      ...(component.child === undefined ? [] : [component.child]),
-      ...(component.tabs ?? []).map((tab) => tab.child),
-    ];
-    for (const id of refs)
-      if (!components.has(id)) throw new Error(`恢复视图引用不存在: ${component.id} → ${id}`);
-    edges.set(component.id, refs);
-  }
-  const visited = new Set<string>();
-  const active = new Set<string>();
-  for (const id of components.keys()) {
-    if (visited.has(id)) continue;
-    const stack = [{ id, index: 0 }];
-    active.add(id);
-    while (stack.length) {
-      const frame = stack[stack.length - 1];
-      const refs = edges.get(frame.id)!;
-      if (frame.index === refs.length) {
-        visited.add(frame.id);
-        active.delete(frame.id);
-        stack.pop();
-        continue;
-      }
-      const child = refs[frame.index++];
-      if (active.has(child)) throw new Error(`恢复视图存在引用环: ${child}`);
-      if (!visited.has(child)) {
-        active.add(child);
-        stack.push({ id: child, index: 0 });
-      }
-    }
   }
 }

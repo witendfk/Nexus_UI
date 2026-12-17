@@ -168,7 +168,7 @@ describe('A2UIRuntime', () => {
     expect(errors[1]).to.equal('Catalog display-only 不支持 action: approve');
     expect(runtime.store.getState().errors[0]?.diagnostics).to.deep.equal([
       {
-        path: 'components.submit.action.event.name',
+        path: 'Button.action.event.name',
         message: 'Catalog approval 不支持 action: reject',
       },
     ]);

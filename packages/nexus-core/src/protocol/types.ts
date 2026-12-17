@@ -53,7 +53,10 @@ export type DynamicValue = string | number | boolean | null | unknown[] | DataBi
 
 /** Structured runtime diagnostic; catalog schema diagnostics use the same shape. */
 export interface A2UIDiagnostic {
-  /** Logical location, such as a component props path. */
+  /**
+   * Logical location, such as a component props path. Catalog diagnostics write
+   * `ComponentType.prop.path[0]` for a component and `theme.<field>` for a surface theme.
+   */
   readonly path: string;
   readonly message: string;
   /** Present when the diagnostic concerns a dataModel path behind a `{ path }` binding. */
@@ -226,6 +229,13 @@ export interface A2UIError {
   message: string;
   raw?: string;
   surfaceId?: string;
+  /**
+   * 出错位置在消息载荷内的 JSON Pointer（官方 `error.path` 的口径），如
+   * `/components/0/text`、`/theme/primaryColor`；定位不到具体字段时省略。
+   */
+  path?: string;
+  /** 官方错误分类，决定对外错误码（`toA2UIErrorMessage`）；省略时按 `code` 推断。 */
+  category?: A2UIErrorCategory;
   diagnostics?: readonly A2UIDiagnostic[];
 }
 
@@ -235,6 +245,9 @@ export type A2UIErrorCode =
   | 'CATALOG_UNSUPPORTED'
   | 'FEATURE_UNSUPPORTED'
   | 'POLICY_REJECTED';
+
+/** 官方错误分类：属性不合法、surface 生命周期、引用成环或超深、Catalog 未注册。 */
+export type A2UIErrorCategory = 'validation' | 'integrity' | 'recursion' | 'catalog';
 
 /**
  * `[seam]` 已解析的 action 事件——内核经 `onAction` 回调吐出。

@@ -2,6 +2,7 @@
  * @nexus-ui/core/dataModel —— 数据模型与 {path} 绑定解析（纯函数）。
  *
  * 全部无副作用（upsert/set/remove 返回新对象，不改入参），可独立测试与复用。覆盖：
+ *   - 数据路径语法（isValidDataPath / parseDataPath）：协议校验与输入写回共用这一处定义
  *   - JSON Pointer（RFC 6901）取值 / 不可变写入 / 删除（含 ~0/~1 转义）
  *   - updateDataModel 合并语义（无 path 整表替换；有 path upsert；无 value 删除）
  *   - `{ path }` 绑定解析为真值（resolveDynamic / resolveContext）
@@ -10,24 +11,51 @@
  */
 import type { DataPath, DynamicValue, UpdateDataModelPayload } from '../protocol/types.js';
 
-/* ───────────────────────── JSON Pointer ───────────────────────── */
+/* ───────────────────────── 路径语法（单一来源） ───────────────────────── */
 
-/** 反转义段：`~1` → `/`，`~0` → `~`（顺序不可换）。 */
-function unescapeSegment(seg: string): string {
-  return seg.replace(/~1/g, '/').replace(/~0/g, '~');
+/**
+ * 数据路径语法，与官方校验器的 `RELAXED_PATH_PATTERN` 逐字相同
+ * （a2ui `typescript/core/web_core/src/validation/integrity-checker.ts`）：
+ * 绝对指针是零个或多个「`/` + 段」，相对路径首段不带 `/`；段内除 `~0`（`~`）
+ * 与 `~1`（`/`）外不得出现 `~`。协议校验、数据模型与输入写回共用这一处定义。
+ */
+const DATA_PATH_PATTERN = /^(?:(?:\/(?:[^~/]|~[01])*)*|(?:[^~/]|~[01])+(?:\/(?:[^~/]|~[01])*)*)$/;
+
+/** 写路径的语法拒绝：非法转义，或数组下标不是规范十进制。读路径对同类输入返回不存在。 */
+export class DataPathSyntaxError extends Error {}
+
+/** 路径是否为合法的数据路径（类型与语法）。 */
+export function isValidDataPath(path: unknown): path is string {
+  return typeof path === 'string' && DATA_PATH_PATTERN.test(path);
 }
 
-/** 把 JSON Pointer 切为段数组。`/a/b` → ['a','b']；`''` / `'/'` → []。 */
+/** 段是否为规范十进制数组下标（`0` 或无前导零的整数）；官方 `isNumeric` 同此。 */
+export function isArrayIndexSegment(segment: string): boolean {
+  return /^(0|[1-9][0-9]*)$/.test(segment);
+}
+
+/** 把路径按 `/` 切段并丢弃空段；空串与 `/` 都是根，切出来是空数组。 */
+function rawSegments(path: string): string[] {
+  return path.split('/').filter((segment) => segment.length > 0);
+}
+
+/**
+ * 把路径切成段：`/a/b` → ['a','b']；`/a/`、`//a///b//` 与 `/a/b` 是同一路径
+ * （空段丢弃）；再反转义 `~1` → `/`、`~0` → `~`（顺序不可换）。入参须先通过
+ * `isValidDataPath`，非法转义按字面保留。
+ */
+export function parseDataPath(path: string): string[] {
+  return rawSegments(path).map((segment) => segment.replace(/~1/g, '/').replace(/~0/g, '~'));
+}
+
+/** 去掉空段后的路径写法，其余拼写不变；用作同一目标的比较键。 */
+export function canonicalDataPath(path: string): string {
+  return `${path.startsWith('/') ? '/' : ''}${rawSegments(path).join('/')}`;
+}
+
+/** 把 JSON Pointer 切为段数组；非字符串视为根（空数组）。 */
 function parsePointer(path: DataPath): string[] {
-  if (!path) return [];
-  const stripped = path.startsWith('/') ? path.slice(1) : path;
-  if (!stripped) return [];
-  return stripped.split('/').map(unescapeSegment);
-}
-
-/** 段是否为数组索引（非负整数）。 */
-function isArrayIndex(seg: string): boolean {
-  return /^(0|[1-9][0-9]*)$/.test(seg);
+  return typeof path === 'string' ? parseDataPath(path) : [];
 }
 
 /** 以这些段为键写普通对象会命中 Object.prototype 访问器/构造链（原型污染）。 */
@@ -89,7 +117,10 @@ function nonContainerMessage(path: DataPath): string {
 
 /* ───────────────────────── get ───────────────────────── */
 
-/** 按 JSON Pointer 取值；路径不存在返回 undefined（渐进期数据未到达时正常）。 */
+/**
+ * 按 JSON Pointer 取值；路径不存在返回 undefined（渐进期数据未到达时正常）。
+ * 空段丢弃；数组只按规范十进制下标寻址，别名与越界都读为不存在。
+ */
 export function getByPath(model: unknown, path: DataPath): unknown {
   const segments = parsePointer(path);
   if (hasUnsafeSegment(segments)) return undefined;
@@ -97,9 +128,9 @@ export function getByPath(model: unknown, path: DataPath): unknown {
   for (const seg of segments) {
     if (cur === null || cur === undefined) return undefined;
     if (Array.isArray(cur)) {
-      const idx = Number(seg);
-      if (!Number.isInteger(idx)) return undefined;
-      cur = cur[idx];
+      // 数组只按规范十进制下标寻址：`01`、`1.0`、`0x1` 这类别名读为不存在，不落到别的下标。
+      if (!isArrayIndexSegment(seg)) return undefined;
+      cur = cur[Number(seg)];
     } else if (isPlainObject(cur)) {
       cur = getOwnProperty(cur, seg);
     } else {
@@ -122,7 +153,8 @@ export class DataModelResourceLimitError extends Error {
 
 /**
  * 数组容器写入的确定性拒绝：只允许修改界内元素或在末尾紧凑追加（index ===
- * length），越界跳写（会造稀疏空洞）一律抛错（S4.0 资源边界）。
+ * length），越界跳写（会造稀疏空洞）一律抛错（S4.0 资源边界）。删除越界下标
+ * 不经过这里：那是无操作。
  */
 function requireArrayIndexWritable(container: unknown[], index: number, path: DataPath): void {
   if (!Number.isInteger(index) || index < 0 || index > container.length) {
@@ -132,13 +164,22 @@ function requireArrayIndexWritable(container: unknown[], index: number, path: Da
   }
 }
 
-/** 数组删除的确定性拒绝：只允许界内置 undefined，不允许稀疏扩长（S4.0）。 */
-function requireArrayIndexInBounds(container: unknown[], index: number, path: DataPath): void {
-  if (!Number.isInteger(index) || index < 0 || index >= container.length) {
-    throw new DataModelResourceLimitError(
-      `数组下标越界: ${path}（下标 ${String(index)}，当前长度 ${container.length}）`,
-    );
+/** 写路径入口的语法检查：非法转义等语法问题在任何改动之前拒绝。 */
+function assertWritableDataPath(path: DataPath): void {
+  if (!isValidDataPath(path)) {
+    throw new DataPathSyntaxError(`数据路径语法非法（转义只能用 ~0 与 ~1）: ${String(path)}`);
   }
+}
+
+/**
+ * 数组容器上的段必须是规范十进制下标：`01`、`1.0`、`0x1` 这类别名一律拒绝，
+ * 不落到别的下标。
+ */
+function arrayIndex(segment: string, path: DataPath): number {
+  if (!isArrayIndexSegment(segment)) {
+    throw new DataPathSyntaxError(`数组下标必须是规范十进制索引: ${segment}（路径 ${path}）`);
+  }
+  return Number(segment);
 }
 
 /**
@@ -146,7 +187,8 @@ function requireArrayIndexInBounds(container: unknown[], index: number, path: Da
  * 否则建对象）；返回新根，不改入参。数组容器内的下标必须落在当前长度内。
  */
 export function setValueAtPath(model: unknown, path: DataPath, value: unknown): unknown {
-  const segments = parsePointer(path);
+  assertWritableDataPath(path);
+  const segments = parseDataPath(path);
   if (segments.length === 0) return value;
   if (hasUnsafeSegment(segments)) {
     throw new Error(`数据路径包含保留段（__proto__/constructor/prototype）: ${path}`);
@@ -161,16 +203,16 @@ export function setValueAtPath(model: unknown, path: DataPath, value: unknown): 
     const last = i === segments.length - 1;
     if (last) {
       if (Array.isArray(current)) {
-        requireArrayIndexWritable(current, Number(seg), path);
-        (current as unknown[])[Number(seg)] = value;
+        const idx = arrayIndex(seg, path);
+        requireArrayIndexWritable(current, idx, path);
+        (current as unknown[])[idx] = value;
       } else (current as Record<string, unknown>)[seg] = value;
       break;
     }
-    const wantArray = isArrayIndex(segments[i + 1] as string);
+    const wantArray = isArrayIndexSegment(segments[i + 1] as string);
     let child: unknown;
     if (Array.isArray(current)) {
-      const idx = Number(seg);
-      if (!Number.isInteger(idx)) throw new Error(nonContainerMessage(path));
+      const idx = arrayIndex(seg, path);
       requireArrayIndexWritable(current, idx, path);
       child = (current as unknown[])[idx];
     } else {
@@ -190,9 +232,12 @@ export function setValueAtPath(model: unknown, path: DataPath, value: unknown): 
 
 /**
  * 按 JSON Pointer **不可变**删除：对象删 key；数组把索引处置为 undefined（保留长度）。
+ * 目标不存在时不改动模型——越界下标、经过非容器的路径都是无操作（与官方
+ * `delete` 即 `set(path, undefined)` 的语义一致）；保留段与非法语法仍然拒绝。
  */
 export function removeAtPath(model: unknown, path: DataPath): unknown {
-  const segments = parsePointer(path);
+  assertWritableDataPath(path);
+  const segments = parseDataPath(path);
   if (segments.length === 0) return undefined;
   if (hasUnsafeSegment(segments)) {
     throw new Error(`数据路径包含保留段（__proto__/constructor/prototype）: ${path}`);
@@ -207,23 +252,22 @@ export function removeAtPath(model: unknown, path: DataPath): unknown {
     const last = i === segments.length - 1;
     if (last) {
       if (Array.isArray(current)) {
-        // 越界删除同样拒绝：置 undefined 保留长度，但不允许稀疏扩长（S4.0）。
-        requireArrayIndexInBounds(current, Number(seg), path);
-        (current as unknown[])[Number(seg)] = undefined;
+        const idx = arrayIndex(seg, path);
+        // 越界下标不改动（不扩长）；界内置 undefined 保留长度。
+        if (idx < (current as unknown[]).length) (current as unknown[])[idx] = undefined;
       } else delete (current as Record<string, unknown>)[seg];
       break;
     }
     let child: unknown;
     if (Array.isArray(current)) {
-      const idx = Number(seg);
-      if (!Number.isInteger(idx)) throw new Error(nonContainerMessage(path));
-      requireArrayIndexInBounds(current, idx, path);
+      const idx = arrayIndex(seg, path);
+      if (idx >= (current as unknown[]).length) return root;
       child = (current as unknown[])[idx];
     } else {
       child = getOwnProperty(current as Record<string, unknown>, seg);
     }
-    if (child === undefined || child === null) return root; // 无需删除
-    if (!isDataContainer(child)) throw new Error(nonContainerMessage(path));
+    if (child === undefined || child === null) return root; // 目标不存在，无需删除
+    if (!isDataContainer(child)) return root; // 经过非容器即目标不存在
     child = cloneShallow(child);
     if (Array.isArray(current)) (current as unknown[])[Number(seg)] = child;
     else (current as Record<string, unknown>)[seg] = child;

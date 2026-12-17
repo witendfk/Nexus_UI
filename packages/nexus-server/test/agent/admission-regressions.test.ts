@@ -139,7 +139,7 @@ describe('S2.4 second-review regressions', () => {
     const h = await harness();
     const snap = (await h.store.get('s'))!;
     const component = snap.components.get('input')!;
-    for (const segment of ['01', '+1', '1e0', '', '1.0', '-1']) {
+    for (const segment of ['01', '+1', '1e0', '1.0', '-1']) {
       (component as unknown as { value: unknown }).value = { path: `/arr/${segment}` };
       const candidate = { ...snap, dataModel: { note: 'old', arr: ['a', 'b'] } };
       const request = action(h.hash);
@@ -152,6 +152,25 @@ describe('S2.4 second-review regressions', () => {
       );
       assert.equal(result.ok, false, segment);
     }
+    // 空段不是下标别名：`/arr/` 折叠为 `/arr`（数组本身），不会落到下标 0。
+    (component as unknown as { value: unknown }).value = { path: '/arr/' };
+    const candidate = { ...snap, dataModel: { note: 'old', arr: ['a', 'b'] } };
+    const request = action(h.hash);
+    const withInput = {
+      ...request,
+      nexus: { ...request, inputs: [{ componentId: 'input', property: 'value', value: 'x' }] },
+    };
+    const viaIndexZero = admitAction(
+      { snapshot: candidate, editablePaths: createEditablePathWhitelist(['/arr/0']) },
+      withInput,
+    );
+    assert.equal((viaIndexZero as { code: string }).code, 'path-forbidden');
+    const whole = admitAction(
+      { snapshot: candidate, editablePaths: createEditablePathWhitelist(['/arr/']) },
+      withInput,
+    );
+    assert.equal(whole.ok, true, whole.ok ? '' : whole.message);
+    assert.deepEqual(whole.tempDataModel, { note: 'old', arr: 'x' });
   });
   it('keeps resolver object inputs separate from the validated pending writes', async () => {
     const catalog = catalogOf();

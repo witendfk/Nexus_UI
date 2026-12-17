@@ -1,16 +1,16 @@
 /**
  * 宿主的 Node 服务：原生 http + `createAgentRuntime` + `createAgentHttpHandlers`（非 Koa 路径）。
  *
- * 同一个端口提供静态页面（Vite 构建产物）、健康检查与两个运行接口。运行接口的请求语义
+ * 同一个端口提供静态页面（Vite 构建产物）、健康检查、两个运行接口与五个查询接口。运行接口的请求语义
  * ——请求体上限与超时、请求形状与拒绝文案、入队拒绝的状态码、SSE 背压与慢消费期限、
- * 断连即取消——全部来自 SDK 的处理器，与 Koa 路由（`koa-app.ts`）是同一份实现；宿主只
- * 负责路径分派与错误兜底。帧格式相同，浏览器端用 `@nexus-ui/client` 的默认 transport
- * 就能消费。
+ * 断连即取消——与查询接口的判定（状态码、响应体、准入）全部来自 SDK 的处理器，与 Koa 路由
+ * （`koa-app.ts`）是同一份实现；宿主只负责路径分派与错误兜底。帧格式相同，浏览器端用
+ * `@nexus-ui/client` 的默认 transport 就能消费。
  *
  * 传输层故障注入（丢 done 帧）包在响应的 write 上：服务端照常运行并记录终态，只是帧没到
  * 客户端。
  */
-import { createServer, type Server, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -93,6 +93,17 @@ export function createHostServer(options: HostServerOptions = {}): HostServer {
   const runtime = createAgentRuntime(assembly.options);
   // 请求语义与 SSE 治理来自 SDK：与 Koa 路由共用同一份实现（读体、校验、拒绝映射、发送）。
   const handlers = createAgentHttpHandlers({ runtime });
+  // 查询类接口（S6.5）：判定同样来自 SDK 的处理器，与 Koa 路由共用一份；这里只分派路径。
+  const queryHandlers: Record<
+    string,
+    (req: IncomingMessage, res: ServerResponse) => Promise<void>
+  > = {
+    '/api/a2ui/catalog-contract': handlers.catalogContract,
+    '/api/a2ui/published-catalogs': handlers.publishedCatalogs,
+    '/api/a2ui/runs': handlers.runs,
+    '/api/a2ui/surface-state': handlers.surfaceState,
+    '/api/a2ui/agent-onboarding': handlers.agentOnboarding,
+  };
 
   const server = createServer((request, response) => {
     const { pathname } = new URL(request.url ?? '/', 'http://localhost');
@@ -104,6 +115,7 @@ export function createHostServer(options: HostServerOptions = {}): HostServer {
         response.end();
       });
     };
+    const query = queryHandlers[pathname];
     if (pathname === '/health') {
       const modules = Object.fromEntries(
         ['core', 'client', 'react', 'server'].map((name) => [
@@ -117,6 +129,8 @@ export function createHostServer(options: HostServerOptions = {}): HostServer {
       guard(handlers.generate(request, withStreamFaults(response, faults)));
     } else if (pathname === '/api/a2ui/event' && request.method === 'POST') {
       guard(handlers.action(request, withStreamFaults(response, faults)));
+    } else if (query !== undefined && request.method === 'GET') {
+      guard(query(request, response));
     } else if (request.method === 'GET') {
       guard(serveStatic(pathname, response));
     } else {

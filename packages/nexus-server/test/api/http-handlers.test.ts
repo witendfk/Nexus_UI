@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { connect } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { describe, it } from 'node:test';
 import Koa from 'koa';
+import { parseSessionEvent } from '@nexus-ui/core';
 import { createCatalogContractHash } from '../../src/agent/catalog-contract';
 import type { AgentRuntimeOptions } from '../../src/runtime/agent-runtime';
 import {
@@ -11,7 +11,6 @@ import {
   NEXUS_RUN_ID_HEADER,
   createAgentHttpHandlers,
   createAgentRouter,
-  createAgentRuntime,
   sseOptionsFromBudgets,
 } from '../../src/index';
 import type { AgentRuntime, RuntimeRunHandle } from '../../src/index';
@@ -20,7 +19,10 @@ import {
   TEST_CATALOG_ID,
   createTestRegistry,
 } from '../../tests/helpers/test-catalog';
-import { allowAllAccess } from '../../tests/helpers/access';
+// 对测共用的夹具在 ./harness.ts（S6.5 起；本文件原先内含同一份实现）。
+import { clientOf, closeServer, framesOf, jsonOf, listen } from './harness';
+import { makeRuntime, surfaceMessages } from './harness';
+import type { Frame, Reply } from './harness';
 
 /**
  * S6.1 不依赖 Koa 的 HTTP 处理器与 Koa 路由的对测（SPEC §5.4/§6.7）：同一份装配
@@ -38,57 +40,6 @@ const EVENT = '/api/a2ui/event';
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function surfaceMessages(surfaceId: string): unknown[] {
-  return [
-    { version: 'v0.9', createSurface: { surfaceId, catalogId: TEST_CATALOG_ID } },
-    {
-      version: 'v0.9',
-      updateComponents: {
-        surfaceId,
-        components: [
-          { id: 'root', component: 'Column', children: ['confirm'] },
-          {
-            id: 'confirm',
-            component: 'Button',
-            child: 'label',
-            action: { event: { name: ACTION_NAME, context: {} } },
-          },
-          { id: 'label', component: 'Text', text: '提交' },
-        ],
-      },
-    },
-    { version: 'v0.9', updateDataModel: { surfaceId, value: { note: 'generated' } } },
-  ];
-}
-
-function makeRuntime(options: Partial<AgentRuntimeOptions> = {}): AgentRuntime {
-  let surfaceCounter = 0;
-  return createAgentRuntime({
-    access: allowAllAccess,
-    registry,
-    createSurfaceId: () => `handlers-${(surfaceCounter += 1)}`,
-    createGenerationSource: (request) => surfaceMessages(request.surfaceId),
-    actionHandlers: new Map([
-      [
-        `${TEST_CATALOG_ID}:${ACTION_NAME}`,
-        (action: { surfaceId: string }) => [
-          {
-            version: 'v0.9',
-            updateDataModel: { surfaceId: action.surfaceId, value: { note: 'actioned' } },
-          },
-        ],
-      ],
-    ]),
-    ...options,
-  });
-}
-
-interface Reply {
-  status: number;
-  headers: Headers;
-  text: string;
-}
-
 interface Host {
   name: 'koa' | 'http';
   port: number;
@@ -97,29 +48,6 @@ interface Host {
   send(path: string, body: unknown, headers?: Record<string, string>): Promise<Response>;
   reply(path: string, body: unknown, headers?: Record<string, string>): Promise<Reply>;
   close(): Promise<void>;
-}
-
-function clientOf(baseUrl: string): Pick<Host, 'send' | 'reply'> {
-  const send = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-    fetch(`${baseUrl}${path}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', ...headers },
-      body: typeof body === 'string' ? body : JSON.stringify(body),
-    });
-  const reply = async (
-    path: string,
-    body: unknown,
-    headers?: Record<string, string>,
-  ): Promise<Reply> => {
-    const response = await send(path, body, headers);
-    return { status: response.status, headers: response.headers, text: await response.text() };
-  };
-  return { send, reply };
-}
-
-async function closeServer(server: Server): Promise<void> {
-  server.closeAllConnections();
-  await new Promise<void>((resolve) => server.close(() => resolve()));
 }
 
 /**
@@ -173,27 +101,6 @@ async function startPair(
     };
   });
   return hosts as [Host, Host];
-}
-
-interface Frame {
-  event: string;
-  data: unknown;
-}
-
-/** 解析 SSE 帧：事件名与 data 载荷（id 行带 runId，比较形状时不用）。 */
-function framesOf(reply: Reply): Frame[] {
-  assert.match(reply.headers.get('content-type') ?? '', /^text\/event-stream/);
-  return reply.text
-    .split('\n\n')
-    .filter(Boolean)
-    .map((block) => ({
-      event: block.match(/^event: (.*)$/m)?.[1] ?? '',
-      data: JSON.parse(block.match(/^data: (.*)$/m)?.[1] ?? 'null'),
-    }));
-}
-
-function jsonOf(reply: Reply): { error?: string; message?: string } {
-  return JSON.parse(reply.text) as { error?: string; message?: string };
 }
 
 const generateBody = () => ({ message: '对测生成', catalogId: TEST_CATALOG_ID });
@@ -631,19 +538,157 @@ describe('Koa 路由与原生 http 处理器：同一组请求的结论相同', 
   });
 });
 
-async function listen(server: Server): Promise<{ port: number; close(): Promise<void> }> {
-  server.listen(0, '127.0.0.1');
-  await new Promise<void>((resolve) => server.once('listening', resolve));
-  const { port } = server.address() as AddressInfo;
-  return { port, close: () => closeServer(server) };
-}
-
 const postTo = (port: number, path: string, body: unknown = generateBody()) =>
   fetch(`http://127.0.0.1:${port}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   });
+
+describe('S6.4 · 校验拒绝带官方 error 消息：两条路径相同', () => {
+  interface ErrorFrame {
+    runId: string;
+    surfaceId: string;
+    code: string;
+    commitState: string;
+    a2uiError?: {
+      version: string;
+      error: { code: string; surfaceId: string; path?: string; message: string };
+    };
+  }
+
+  /** 指定生成源的两条路径各跑一次，返回 error 事件与帧形状。 */
+  async function failingPair(
+    source: NonNullable<AgentRuntimeOptions['createGenerationSource']>,
+  ): Promise<{ errors: ErrorFrame[]; shapes: Frame[][]; pair: [Host, Host] }> {
+    const pair = await startPair({ createGenerationSource: source });
+    try {
+      const errors: ErrorFrame[] = [];
+      const shapes: Frame[][] = [];
+      for (const host of pair) {
+        const { frames } = await generateOn(host);
+        shapes.push(anonymized(frames));
+        const errorFrames = frames.filter((frame) => frame.event === 'error');
+        assert.equal(errorFrames.length, 1, '恰有一个 error 事件');
+        errors.push(errorFrames[0].data as ErrorFrame);
+      }
+      return { errors, shapes, pair };
+    } finally {
+      await Promise.all(pair.map((host) => host.close()));
+    }
+  }
+
+  const guarded =
+    (components: unknown[]): NonNullable<AgentRuntimeOptions['createGenerationSource']> =>
+    (request) => [
+      {
+        version: 'v0.9',
+        createSurface: { surfaceId: request.surfaceId, catalogId: TEST_CATALOG_ID },
+      },
+      { version: 'v0.9', updateComponents: { surfaceId: request.surfaceId, components } },
+    ];
+
+  it('组件属性不符合 Catalog：a2uiError 是 VALIDATION_FAILED，位置到本条消息的第几个组件的哪个字段', async () => {
+    const { errors, shapes } = await failingPair(
+      guarded([
+        { id: 'root', component: 'Column', children: ['bad'] },
+        { id: 'bad', component: 'Text', text: 123 },
+      ]),
+    );
+    assert.deepEqual(shapes[1], shapes[0], '两条路径的帧逐字相同（runId 除外）');
+    for (const error of errors) {
+      assert.equal(error.code, 'RUN_FAILED');
+      assert.equal(error.commitState, 'notCommitted', '被拒绝的运行不提交');
+      assert.equal(shapes[0].at(-1)?.event, 'error', '没有 done');
+      assert.deepEqual(error.a2uiError, {
+        version: 'v0.9',
+        error: {
+          code: 'VALIDATION_FAILED',
+          surfaceId: error.surfaceId,
+          path: '/components/1/text',
+          message: (error as { message?: string }).message,
+        },
+      });
+    }
+    // 同一个事件用 core 的 Session 解析器读回来：形状合法、JSON 往返不丢字段。
+    for (const error of errors) {
+      const parsed = parseSessionEvent('error', error);
+      assert.equal(parsed.ok, true);
+      assert.deepEqual(
+        parsed.ok && parsed.event.type === 'error' ? parsed.event.a2uiError : null,
+        error.a2uiError,
+      );
+    }
+  });
+
+  it('自引用：a2uiError 是 RECURSION_LIMIT_EXCEEDED，位置在引用所在的下标', async () => {
+    const { errors } = await failingPair(
+      guarded([{ id: 'root', component: 'Column', children: ['root'] }]),
+    );
+    for (const error of errors) {
+      assert.equal(error.a2uiError?.error.code, 'RECURSION_LIMIT_EXCEEDED');
+      assert.equal(error.a2uiError?.error.path, '/components/0/children/0');
+    }
+  });
+
+  it('运行记录的权威失败结果带同一个 a2uiError：从运行句柄读到的与 wire 上的一致', async () => {
+    const pair = await startPair({
+      createGenerationSource: guarded([{ id: 'root', component: 'Column', children: ['root'] }]),
+    });
+    try {
+      const handles: RuntimeRunHandle[] = [];
+      for (const host of pair) captureHandles(host.runtime, handles);
+      const wired: (ErrorFrame['a2uiError'] | undefined)[] = [];
+      for (const host of pair) {
+        const { frames } = await generateOn(host);
+        wired.push((frames.find((frame) => frame.event === 'error')?.data as ErrorFrame).a2uiError);
+      }
+      assert.equal(handles.length, 2, '两条路径各入队一次');
+      for (const [index, handle] of handles.entries()) {
+        const outcome = await handle.result;
+        assert.equal(outcome.terminal, 'failed');
+        assert.deepEqual(outcome.terminal === 'failed' ? outcome.a2uiError : null, wired[index]);
+      }
+    } finally {
+      await Promise.all(pair.map((host) => host.close()));
+    }
+  });
+
+  it('对照：不是校验产生的失败（Agent 没有输出）不带 a2uiError，两条路径相同', async () => {
+    const pair = await startPair({ createGenerationSource: () => [] });
+    try {
+      const events: string[][] = [];
+      for (const host of pair) {
+        const { frames } = await generateOn(host);
+        const error = frames.find((frame) => frame.event === 'error')?.data as Record<
+          string,
+          unknown
+        >;
+        assert.equal(error.code, 'RUN_FAILED');
+        assert.equal('a2uiError' in error, false, '非校验类失败不带官方 error 消息');
+        events.push(frames.map((frame) => frame.event));
+      }
+      assert.deepEqual(events[1], events[0]);
+    } finally {
+      await Promise.all(pair.map((host) => host.close()));
+    }
+  });
+
+  it('对照：正常生成没有 error 事件', async () => {
+    const pair = await startPair();
+    try {
+      for (const host of pair) {
+        const { frames } = await generateOn(host);
+        assert.equal(
+          frames.some((frame) => frame.event === 'error'),
+          false,
+        );
+      }
+    } finally {
+      await Promise.all(pair.map((host) => host.close()));
+    }
+  });
+});
 
 describe('createAgentHttpHandlers 自身的契约', () => {
   it('处理器在响应被占用后落定：那一刻响应头已发出、运行标识可读，流在落定之后才写完', async () => {

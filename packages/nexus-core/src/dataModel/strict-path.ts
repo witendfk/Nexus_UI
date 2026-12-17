@@ -1,23 +1,32 @@
-import { DataModelResourceLimitError, isUnsafeSegment } from './index.js';
+import {
+  DataModelResourceLimitError,
+  canonicalDataPath,
+  isArrayIndexSegment,
+  isUnsafeSegment,
+  isValidDataPath,
+  parseDataPath,
+} from './index.js';
 
-/** Absolute RFC 6901 input path. Document-root aliases are excluded for input bindings. */
+/**
+ * Absolute RFC 6901 input path. Document-root aliases are excluded for input bindings.
+ * 返回规范形：空段丢弃（`/a/` 与 `/a` 是同一路径），白名单按规范形比较。
+ */
 export function normalizeJsonPointer(path: string): string {
+  const notAbsolute = '输入路径必须是绝对 JSON Pointer，拒绝空串根指针与 /';
   if (typeof path !== 'string' || !path.startsWith('/') || path === '/') {
-    throw new Error('输入路径必须是绝对 JSON Pointer，拒绝空串根指针与 /');
+    throw new Error(notAbsolute);
   }
-  for (const raw of path.slice(1).split('/')) {
-    if (/~(?:[^01]|$)/.test(raw)) throw new Error(`JSON Pointer 非法转义: ${path}`);
-    const segment = raw.replace(/~1/g, '/').replace(/~0/g, '~');
-    if (isUnsafeSegment(segment)) throw new Error(`JSON Pointer 含保留段: ${path}`);
+  if (!isValidDataPath(path)) throw new Error(`JSON Pointer 非法转义: ${path}`);
+  const canonical = canonicalDataPath(path);
+  if (canonical === '/') throw new Error(notAbsolute);
+  if (parseDataPath(canonical).some(isUnsafeSegment)) {
+    throw new Error(`JSON Pointer 含保留段: ${path}`);
   }
-  return path;
+  return canonical;
 }
 
 function segments(path: string): string[] {
-  return normalizeJsonPointer(path)
-    .slice(1)
-    .split('/')
-    .map((s) => s.replace(/~1/g, '/').replace(/~0/g, '~'));
+  return parseDataPath(normalizeJsonPointer(path));
 }
 
 function container(value: unknown): value is Record<string, unknown> | unknown[] {
@@ -29,7 +38,7 @@ function container(value: unknown): value is Record<string, unknown> | unknown[]
 
 function keyOf(value: Record<string, unknown> | unknown[], segment: string): string | number {
   if (!Array.isArray(value)) return segment;
-  if (!/^(0|[1-9][0-9]*)$/.test(segment) || Number(segment) >= 0xffffffff) {
+  if (!isArrayIndexSegment(segment) || Number(segment) >= 0xffffffff) {
     throw new Error(`数组下标必须是规范十进制索引: ${segment}`);
   }
   return Number(segment);
