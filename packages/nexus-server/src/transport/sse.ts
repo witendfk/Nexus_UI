@@ -28,17 +28,28 @@ export function formatSseEvent(event: SseEventName, data: unknown, id?: string):
   return `${lines.join('\n')}\n\n`;
 }
 
-/** 写入 SSE 必需响应头；代理链路不做响应缓冲。 */
-export function prepareSseResponse(ctx: Context, options?: PrepareSseResponseOptions): void {
+/**
+ * SSE 响应必需的头（Koa 与原生 http 发送层共用）；代理链路不做响应缓冲。
+ * 运行标识头与其余响应头同批给出，不晚于响应头发出。
+ */
+export function sseResponseHeaders(options?: PrepareSseResponseOptions): Record<string, string> {
   const runId = options?.runId;
   if (runId !== undefined && (typeof runId !== 'string' || runId === '')) {
     // 先于任何响应头写入显式报错，不留半占用的 SSE 响应。
     throw new Error('SSE 运行标识头必须是非空字符串（运行准备阶段分配的 runId）');
   }
+  return {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+    ...(runId === undefined ? {} : { [NEXUS_RUN_ID_HEADER]: runId }),
+  };
+}
+
+/** Koa 版：把同一批头交给 `ctx.set`，由 Koa 在 `respond()` 时写出。 */
+export function prepareSseResponse(ctx: Context, options?: PrepareSseResponseOptions): void {
+  const headers = sseResponseHeaders(options);
   ctx.status = 200;
-  ctx.set('Content-Type', 'text/event-stream; charset=utf-8');
-  ctx.set('Cache-Control', 'no-cache, no-transform');
-  ctx.set('Connection', 'keep-alive');
-  ctx.set('X-Accel-Buffering', 'no');
-  if (runId !== undefined) ctx.set(NEXUS_RUN_ID_HEADER, runId);
+  for (const [name, value] of Object.entries(headers)) ctx.set(name, value);
 }

@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type Koa from 'koa';
 import { PassThrough } from 'stream';
 import type { A2UIErrorCode } from '@nexus-ui/core';
@@ -21,7 +22,7 @@ import {
   DEFAULT_SSE_HIGH_WATER_MARK,
   resolveSseBudgets,
 } from '../runtime/budgets.js';
-import type { AgentRuntimeBudgets } from '../runtime/budgets.js';
+import type { AgentRuntimeBudgets, SseAdapterBudgets } from '../runtime/budgets.js';
 import { RunTaskError } from '../runtime/run-handle.js';
 import { formatSseEvent, prepareSseResponse } from '../transport/sse.js';
 import type { PrepareSseResponseOptions } from '../transport/sse.js';
@@ -58,6 +59,16 @@ function createAgentStreamError(
   return error;
 }
 
+/** 响应占用需要的全部选项：运行标识头与背压高水位。 */
+export type ClaimSseOptions = PrepareSseResponseOptions & { highWaterMark?: number };
+
+function createSseStream(options?: { highWaterMark?: number }): PassThrough {
+  // 契约默认 1 MiB（SPEC §6.6）：超过即暂停读取，尊重背压。
+  const highWaterMark = options?.highWaterMark ?? DEFAULT_SSE_HIGH_WATER_MARK;
+  assertPositiveSafeInteger('sse.highWaterMarkBytes', highWaterMark);
+  return new PassThrough({ highWaterMark });
+}
+
 /**
  * Claim the HTTP response for an SSE stream, synchronously.
  *
@@ -79,15 +90,9 @@ function createAgentStreamError(
  * response — queued runs included — carries its identity from the moment it is
  * occupied.
  */
-function claimSseResponse(
-  ctx: Koa.Context,
-  options?: PrepareSseResponseOptions & { highWaterMark?: number },
-): PassThrough {
+export function claimSseResponse(ctx: Koa.Context, options?: ClaimSseOptions): PassThrough {
   prepareSseResponse(ctx, options);
-  // 契约默认 1 MiB（SPEC §6.6）：超过即暂停读取，尊重背压。
-  const highWaterMark = options?.highWaterMark ?? DEFAULT_SSE_HIGH_WATER_MARK;
-  assertPositiveSafeInteger('sse.highWaterMarkBytes', highWaterMark);
-  const stream = new PassThrough({ highWaterMark });
+  const stream = createSseStream(options);
   const previousRespond = ctx.respond;
   try {
     ctx.body = stream;
@@ -223,21 +228,6 @@ export function sendMessages(
   }));
 }
 
-/**
- * Stream one scheduled run (or a wrapped custom `AgentRun`) into `ctx`.
- *
- * S3.5 thin adapter (SPEC §6.7): the sender owns only the response claim, SSE
- * serialization and connection teardown — no Catalog interpretation, no queue,
- * no manager, no commit. Per-surface serialization belongs to the runtime
- * scheduler; custom-run wrapping lives in `startCustomRunTask` (runtime module),
- * so every run reaches the wire as a handle whose Session events are forwarded.
- *
- * Contract kept from S2 (DESIGN D3): the SSE response is claimed synchronously
- * before this function returns, `X-Nexus-Run-Id` is written before
- * `flushHeaders` (queued runs included), and both `void` and `await` call
- * styles stream per-event. The returned promise settles after the terminal
- * event has been written; it never rejects after a successful claim.
- */
 export interface SendAgentRunOptions {
   /** 附加取消源；不替代 sender 自己的 req/res 断连监听。 */
   signal?: AbortSignal;
@@ -254,10 +244,8 @@ export interface SendAgentRunOptions {
   dispose?: () => void;
 }
 
-/** 由 runtime 预算解析发送层 SSE 选项（routes 装配使用）。 */
-export function sseOptionsFromBudgets(
-  budgets?: AgentRuntimeBudgets,
-): NonNullable<SendAgentRunOptions['sse']> {
+/** 由 runtime 预算解析发送层 SSE 选项（路由装配使用）。 */
+export function sseOptionsFromBudgets(budgets?: AgentRuntimeBudgets): SseAdapterBudgets {
   const resolved = resolveSseBudgets(budgets);
   return {
     highWaterMarkBytes: resolved.highWaterMarkBytes,
@@ -281,10 +269,33 @@ interface SessionEventSource {
   setEmitGate?(gate: (() => Promise<void>) | undefined, onInterrupt?: () => void): void;
 }
 
-export function sendAgentRun(
-  ctx: Koa.Context,
+/**
+ * 发送层用到的连接面。断连唤醒与取消只依赖 req/res 的事件，不依赖 Koa Context。
+ */
+export interface SendConnection {
+  /** Koa 测试替身的 Context 可不带 req；断连仍有 res.close 兜底。 */
+  req?: IncomingMessage;
+  res: ServerResponse;
+}
+
+/** 发送入口可占用的 HTTP 连接：路由提供自己的占用实现。 */
+export interface SendExchange extends SendConnection {
+  /** 同步占用 SSE 响应并返回写出流。 */
+  claim(options: PrepareSseResponseOptions & { highWaterMark?: number }): PassThrough;
+}
+
+/**
+ * `sendAgentRun` 与 HTTP 处理器共用的发送主体（DESIGN D3）：
+ * - 同步段：预算/参数校验、运行所有者校验、响应占用；任一失败都在占用前同步
+ *   抛出，并按既有顺序收敛运行与 `dispose`；
+ * - 占用成功后返回的 Promise 在终态事件写出后落定，之后不再 reject。
+ * `claim` 是调用方自己的响应占用。
+ */
+function sendRun(
   run: AgentRun | RuntimeRunHandle,
-  options: SendAgentRunOptions = {},
+  options: SendAgentRunOptions,
+  claim: SendExchange['claim'],
+  connection: SendConnection,
 ): Promise<SendMessagesResult> {
   try {
     assertPositiveSafeInteger(
@@ -305,6 +316,7 @@ export function sendAgentRun(
     options.dispose?.();
     throw error;
   }
+  const claimOptions = { highWaterMark: options.sse?.highWaterMarkBytes };
   // Identity/owner/capacity validation stays synchronous: callers may rely on
   // a throw before any response claim (S2 contract kept).
   if (run instanceof RuntimeRunHandle) {
@@ -313,20 +325,17 @@ export function sendAgentRun(
       throw new Error('sendAgentRun manager 必须与 adapter 的 runManager 所有者一致');
     }
     // S2 同步占用契约（DESIGN D3）：claim 留在本同步段，占用失败同步抛给
-    // Koa 中间件；容量预留已在入队时完成。占用失败同时收敛运行记录
-    //（排队 → canceled；已开跑 → abort 后由任务侧收敛，确认提交仍胜出）。
+    // 调用方；容量预留已在入队时完成。占用失败同时收敛运行记录（排队 → canceled；
+    // 已开跑 → abort 后由任务侧收敛，确认提交仍胜出）。
     let stream: PassThrough;
     try {
-      stream = claimSseResponse(ctx, {
-        runId: run.runId,
-        highWaterMark: options.sse?.highWaterMarkBytes,
-      });
+      stream = claim({ ...claimOptions, runId: run.runId });
     } catch (error) {
       run.cancel();
       options.dispose?.();
       throw error;
     }
-    return sendScheduledRun(run, options, stream, ctx);
+    return sendScheduledRun(run, options, stream, connection);
   }
   // 自定义 run：托管/调度/容量组合属于运行模块（startCustomRunTask，含宿主
   // run 的恰好一次清理）；传输层只负责占用响应与转发 Session 事件。
@@ -339,24 +348,57 @@ export function sendAgentRun(
   }
   let stream: PassThrough;
   try {
-    stream = claimSseResponse(ctx, {
-      runId: handle.runId,
-      highWaterMark: options.sse?.highWaterMarkBytes,
-    });
+    stream = claim({ ...claimOptions, runId: handle.runId });
   } catch (error) {
     handle.cancel();
     options.dispose?.();
     throw error;
   }
-  return sendScheduledRun(handle, options, stream, ctx);
+  return sendScheduledRun(handle, options, stream, connection);
+}
+
+/**
+ * Stream one scheduled run (or a wrapped custom `AgentRun`) into the Koa `ctx`.
+ *
+ * S3.5 thin adapter (SPEC §6.7): the sender owns only the response claim, SSE
+ * serialization and connection teardown — no Catalog interpretation, no queue,
+ * no manager, no commit. Per-surface serialization belongs to the runtime
+ * scheduler; custom-run wrapping lives in `startCustomRunTask` (runtime module),
+ * so every run reaches the wire as a handle whose Session events are forwarded.
+ *
+ * Contract kept from S2 (DESIGN D3): the SSE response is claimed synchronously
+ * before this function returns, `X-Nexus-Run-Id` is written before
+ * `flushHeaders` (queued runs included), and both `void` and `await` call
+ * styles stream per-event. The returned promise settles after the terminal
+ * event has been written; it never rejects after a successful claim.
+ */
+export function sendAgentRun(
+  ctx: Koa.Context,
+  run: AgentRun | RuntimeRunHandle,
+  options: SendAgentRunOptions = {},
+): Promise<SendMessagesResult> {
+  return sendRun(run, options, (claimOptions) => claimSseResponse(ctx, claimOptions), {
+    req: ctx.req,
+    res: ctx.res,
+  });
+}
+
+/** Koa 路由经连接面发送：响应怎么占用由 `exchange.claim` 决定。 */
+export function sendAgentRunVia(
+  exchange: SendExchange,
+  run: AgentRun | RuntimeRunHandle,
+  options: SendAgentRunOptions,
+): Promise<SendMessagesResult> {
+  return sendRun(run, options, exchange.claim, exchange);
 }
 
 async function sendScheduledRun(
   handle: SessionEventSource,
   options: SendAgentRunOptions,
   stream: PassThrough,
-  ctx: Koa.Context,
+  connection: SendConnection,
 ): Promise<SendMessagesResult> {
+  const { res } = connection;
   const messages: unknown[] = [];
   let settle!: (result: SendMessagesResult) => void;
   const finished = new Promise<SendMessagesResult>((resolve) => {
@@ -396,9 +438,9 @@ async function sendScheduledRun(
     stream.off('drain', onDrain);
     stream.off('error', onError);
     stream.off('close', onStreamClose);
-    ctx.res.off('finish', onFinish);
-    ctx.res.off('close', onClose);
-    ctx.res.off('error', onError);
+    res.off('finish', onFinish);
+    res.off('close', onClose);
+    res.off('error', onError);
     detachAbortWake();
     detachConnection();
     try {
@@ -421,9 +463,9 @@ async function sendScheduledRun(
     else handle.cancel();
     settle({ messages, ok: false });
     cleanup();
-    stream.unpipe(ctx.res);
+    stream.unpipe(res);
     stream.destroy();
-    ctx.res.destroy();
+    res.destroy();
   };
   const onDrain = (): void => {
     drainPending = false; // drain can precede the next candidate/gate
@@ -436,7 +478,7 @@ async function sendScheduledRun(
     cleanup();
   };
   const onClose = (): void => {
-    if (!ctx.res.writableFinished) {
+    if (!res.writableFinished) {
       // The shared connection listener owns cancel; avoid a second invocation.
       settle({ messages, ok: false });
     } else settle(terminal ?? { messages, ok: false });
@@ -450,9 +492,9 @@ async function sendScheduledRun(
   stream.on('drain', onDrain);
   stream.on('error', onError);
   stream.on('close', onStreamClose);
-  ctx.res.on('finish', onFinish);
-  ctx.res.on('close', onClose);
-  ctx.res.on('error', onError);
+  res.on('finish', onFinish);
+  res.on('close', onClose);
+  res.on('error', onError);
   const gate = async (): Promise<void> => {
     if (delayMs > 0 && !gateClosed)
       await new Promise<void>((resolve) => {
@@ -506,8 +548,8 @@ async function sendScheduledRun(
       }
     }
   });
-  detachConnection = attachDisconnectTeardown(handle, options, ctx);
-  detachAbortWake = attachAbortWake(options, ctx, () => {
+  detachConnection = attachDisconnectTeardown(handle, options, connection);
+  detachAbortWake = attachAbortWake(options, connection, () => {
     gateClosed = true;
     wakeDelay?.();
     releaseGate();
@@ -517,7 +559,7 @@ async function sendScheduledRun(
     .then((outcome) => {
       if (cleaned) return;
       stream.end();
-      if (ctx.res.writableFinished) onFinish();
+      if (res.writableFinished) onFinish();
       else
         finalTimer = setTimeout(
           failTransport,
@@ -531,23 +573,23 @@ async function sendScheduledRun(
 
 function attachAbortWake(
   options: SendAgentRunOptions,
-  ctx: Koa.Context,
+  connection: SendConnection,
   wake: () => void,
 ): () => void {
-  if (typeof ctx.req?.once === 'function') ctx.req.once('aborted', wake);
-  if (typeof ctx.res?.once === 'function') ctx.res.once('close', wake);
+  if (typeof connection.req?.once === 'function') connection.req.once('aborted', wake);
+  if (typeof connection.res?.once === 'function') connection.res.once('close', wake);
   options.signal?.addEventListener('abort', wake, { once: true });
   return () => {
     options.signal?.removeEventListener('abort', wake);
-    if (typeof ctx.req?.off === 'function') ctx.req.off('aborted', wake);
-    if (typeof ctx.res?.off === 'function') ctx.res.off('close', wake);
+    if (typeof connection.req?.off === 'function') connection.req.off('aborted', wake);
+    if (typeof connection.res?.off === 'function') connection.res.off('close', wake);
   };
 }
 
 function attachDisconnectTeardown(
   handle: SessionEventSource,
   options: SendAgentRunOptions,
-  ctx: Koa.Context,
+  connection: SendConnection,
 ): () => void {
   let canceled = false;
   const abortSignal = (): void => {
@@ -556,16 +598,20 @@ function attachDisconnectTeardown(
     handle.cancel();
   };
   const abort = (): void => {
-    if (ctx.res?.writableEnded === false) abortSignal();
+    if (connection.res?.writableEnded === false) abortSignal();
   };
-  if (typeof ctx.req?.once === 'function') ctx.req.once('aborted', abort);
-  if (typeof ctx.res?.once === 'function') ctx.res.once('close', abort);
+  if (typeof connection.req?.once === 'function') connection.req.once('aborted', abort);
+  if (typeof connection.res?.once === 'function') connection.res.once('close', abort);
   options.signal?.addEventListener('abort', abortSignal, { once: true });
-  if (options.signal?.aborted || ctx.req?.aborted || (ctx.res?.destroyed && !ctx.res.writableEnded))
+  if (
+    options.signal?.aborted ||
+    connection.req?.aborted ||
+    (connection.res?.destroyed && !connection.res.writableEnded)
+  )
     abortSignal();
   return () => {
     options.signal?.removeEventListener('abort', abortSignal);
-    if (typeof ctx.req?.off === 'function') ctx.req.off('aborted', abort);
-    if (typeof ctx.res?.off === 'function') ctx.res.off('close', abort);
+    if (typeof connection.req?.off === 'function') connection.req.off('aborted', abort);
+    if (typeof connection.res?.off === 'function') connection.res.off('close', abort);
   };
 }
