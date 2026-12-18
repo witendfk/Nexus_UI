@@ -4,7 +4,7 @@
 
 ## 当前能力
 
-S4.0 起，`A2UIRuntime` 默认限制单 surface dataModel 为 1 MiB（`maxDataModelBytes`）、组件为 10,000 个（`maxComponentsPerSurface`）；选项必须为正安全整数。协议超限拒绝整条消息，本地输入写回/草稿恢复超限返回 `false`，不部分修改模型和有效草稿。数组路径只允许界内修改或末尾紧凑追加，越界 helper 抛公开的 `DataModelResourceLimitError`。这些 runtime 规模预算不覆盖低层 store 直写；完整契约与迁移说明见 [SPEC §1.1](../../docs/SPEC.md)。
+S4.0 起，`A2UIRuntime` 默认限制单 surface dataModel 为 1 MiB（`maxDataModelBytes`）、组件为 10,000 个（`maxComponentsPerSurface`）；选项必须为正安全整数。协议超限拒绝整条消息，本地输入写回/草稿恢复超限返回 `false`，不部分修改模型和有效草稿。数组路径只允许界内修改或末尾紧凑追加，越界写入 helper 抛公开的 `DataModelResourceLimitError`；删除越界下标不改动模型。这些 runtime 规模预算不覆盖低层 store 直写；完整契约与迁移说明见 [SPEC §1.1](../../docs/SPEC.md)。
 
 - JSONL 跨 chunk 缓冲和切分。
 - 当前 Agent 线支持子集的信封与结构校验。
@@ -12,6 +12,8 @@ S4.0 起，`A2UIRuntime` 默认限制单 surface dataModel 为 1 MiB（`maxDataM
 - 多 surface 状态隔离。
 - 扁平组件表到 VNode 的渐进树构建。
 - JSON Pointer 数据模型更新。
+- 组件结构校验：每条 `updateComponents` 拒绝引用成环、自引用与嵌套超过 50 层（流式进行中子组件与 root 可以晚到）；`runtime.checkSurfaceTopology(surfaceId)` 在一轮结束时按完整的树检查，这一轮新增的组件必须从 root 可达。`RuntimeOptions.validationConfig` 用官方 `ValidationConfig` 的同名字段切换成严格口径。
+- 主题按 Catalog 声明的 `theme` schema 校验；Catalog 可以把 `children`、`child`、`tabs` 声明为必填。
 - `{ path }` 动态值和 action context 解析。
 - Catalog `inputs` 声明驱动的输入写回 seam，支持标准控件与自定义绑定属性；最新输入通过 `getLatestInputs` 提取。
 - Basic `Image` / `Video` / `AudioPlayer` 的媒体 URL 结构校验；`url` 和媒体说明支持字符串或 `{ path }` 绑定。
@@ -19,22 +21,25 @@ S4.0 起，`A2UIRuntime` 默认限制单 surface dataModel 为 1 MiB（`maxDataM
 - 框架无关 `ActionEvent` 出口。
 - `CatalogRegistry`：登记 Catalog v2 的组件 schema、可写输入、checks 与 action 声明。
 - `createCatalogPromptContract`：从同一份 `CatalogDefinition` 生成外部 Agent 可选使用的确定性 A2UI 输出提示词；guard 仍是最终放行边界。
-- 结构化错误：`A2UIError` 可携带 `A2UIDiagnostic[]`，每条诊断包含 `path`、`message` 和可选 `dataPath`。
+- 结构化错误：`A2UIError` 可携带 `A2UIDiagnostic[]`，每条诊断包含 `path`、`message` 和可选 `dataPath`。校验拒绝的错误记录另带 `path`（出错位置在消息载荷内的 JSON Pointer，如 `/components/0/text`、`/theme/primaryColor`）与官方分类 `category`。
+- 对外错误消息：`toA2UIErrorMessage(error, fallbackSurfaceId?)` 把错误记录转成官方 A2UI `error` 消息 `{ version, error: { code, surfaceId, path?, message } }`，错误码是官方的 `VALIDATION_FAILED`、`INTEGRITY_ERROR`、`RECURSION_LIMIT_EXCEEDED`、`CATALOG_NOT_FOUND`（宿主 Policy 拒绝沿用 `POLICY_REJECTED`）。要把校验失败回给 Agent 的宿主直接转发它。
 - 单条坏消息记录错误并丢弃，不中断后续流。`dispatchChecked(message)` 返回完整准入/应用结果，供 client 逐条核对；`dispatch()` 保持 void 兼容，`parse()` 不代表已应用。
 
 当前校验分两层：`validateProtocolMessage` 判断官方 A2UI v0.9 结构；`validateNexusProfileMessage` 判断 Profile 是否支持。`validateA2UIMessage` 保留兼容并串联两者。Catalog 能力、宿主策略和组件 schema 在后续边界继续收口。自定义组件 schema 支持 JSON 基础类型、required / enum / min / max / length / pattern、嵌套 object / array 与 `{ path }` 绑定策略，并会聚合返回全部确定性诊断。绑定路径在 dataModel 已有值时继续校验 resolved value，路径尚未出现时保持流式 pending。通用 FunctionCall、`checks` 组合条件、跨字段校验、Workbench checks 和端到端 `sendDataModel` 均被 Profile 拒绝；Profile 中 `TextField` / `Slider` / `Button` 的 5 个基础校验函数属于当前最小支持范围。
 
-输入寻址与服务端复用 `normalizeJsonPointer` / `getStrictPath` / `setStrictPath`：禁止空串与 `/` 根目标，数组按实际容器拒绝非规范下标，对象字面键不误判成数组。既有协议 `updateDataModel` 根替换语义不变。`parseSurfaceCommit` 校验成功运行的固定提交元数据；`CATALOG_CONTRACT_VERSION` 为 core/server 共享的 Catalog 版本常量。
+数据路径的语法只有一处定义（`isValidDataPath` / `parseDataPath`，与官方校验器是同一个模式）：空段折叠，`/a/` 与 `/a` 是同一路径；数组只按规范十进制下标寻址，`01`、`1.0`、`0x1` 这类别名读为不存在；非法转义（`~` 后不是 `0` 或 `1`）在准入处拒绝。别名下标与非法转义的写入、删除抛 `DataPathSyntaxError`；删除不存在的目标不改动模型。
+
+输入寻址与服务端复用 `normalizeJsonPointer` / `getStrictPath` / `setStrictPath`：禁止空串与 `/` 根目标，返回去掉空段的规范形，数组按实际容器拒绝非规范下标，对象字面键不误判成数组。既有协议 `updateDataModel` 根替换语义不变。`parseSurfaceCommit` 校验成功运行的固定提交元数据；`CATALOG_CONTRACT_VERSION` 为 core/server 共享的 Catalog 版本常量。
 
 ## 源码结构
 
 ```text
 src/
   index.ts        对外唯一出口
-  protocol/       A2UI 类型、结构校验
+  protocol/       A2UI 类型、结构校验、对外错误消息的映射（errors）
   buffer/         JSONL 跨 chunk 缓冲
   dataModel/      JSON Pointer 与动态绑定
-  catalog/        Catalog Registry
+  catalog/        Catalog Registry 与组件结构校验（topology）
   state/          surface / components / dataModel 状态
   render/         扁平组件表到 VNode
   checks/         CheckRule 最小求值
@@ -77,6 +82,19 @@ onError: (error) => {
   error.diagnostics?.forEach((diagnostic) => {
     // diagnostic.path / diagnostic.message / diagnostic.dataPath?
   });
+};
+```
+
+诊断的 `path` 是逻辑路径：组件写成 `<组件类型>.<字段路径>`（数组下标写成 `tags[1]`），主题写成 `theme.<字段>`。`diagnosticPathToPointer(path, 1)` 去掉首段，得到字段在载荷内的位置；错误记录自己的 `error.path` 已经是这个位置。
+
+要把校验失败回给 Agent，转成官方 `error` 消息后原样转发：
+
+```ts
+import { toA2UIErrorMessage } from '@nexus-ui/core';
+
+onError: (error) => {
+  agentChannel.send(toA2UIErrorMessage(error, surfaceId));
+  // { version: 'v0.9', error: { code: 'VALIDATION_FAILED', surfaceId, path: '/components/0/text', message } }
 };
 ```
 

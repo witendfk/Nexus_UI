@@ -13,7 +13,7 @@
 | 位置 | 作用 |
 | --- | --- |
 | `src/shared/catalog.ts`、`host.ts` | 宿主自己的两个互不相关的 Catalog（反馈面、进度面），以及装配：生成源、action handler、可写路径白名单、访问准入。`HostStandIn` 是业务替身，记下 handler 收到的权威参数和“已经发生的业务副作用” |
-| `src/server/http.ts` | 原生 http + `createAgentRuntime` + `createAgentHttpHandlers`（非 Koa 路径）：静态页面、生成与 action 接口。运行接口的请求语义与 SSE 治理来自 SDK 的处理器，与 Koa 路由是同一份实现；宿主只做路径分派与错误兜底 |
+| `src/server/http.ts` | 原生 http + `createAgentRuntime` + `createAgentHttpHandlers`（非 Koa 路径）：静态页面、生成与 action 接口、五个查询接口。运行接口的请求语义与 SSE 治理、查询接口的判定都来自 SDK 的处理器，与 Koa 路由是同一份实现；宿主只做路径分派与错误兜底 |
 | `src/server/stream.ts`、`in-process-transport.ts` | Session v1 事件 → SSE 帧（进程内 transport 用）；以及不经 HTTP、直接交给宿主 runtime 的 transport |
 | `src/server/koa-app.ts` | 同一份装配接到 Koa（`AgentAdapter` + `createAgentRouter`），只用于对测 |
 | `src/browser/session.ts` | 会话装配：浏览器端注入宿主 Catalog，把 action 出口接到页面状态。页面入口和测试共用这一个工厂 |
@@ -46,7 +46,7 @@ pnpm exec node scripts/release/run-install-fixture.mjs --reuse <保留的项目�
 | `falsify.test.ts` | 九类证伪清单与 guarded Agent 流的生命周期边界，每类先有合法对照 |
 | `failure.test.tsx` | 失败语义：已发生的业务副作用不被重放或回滚 |
 | `neutrality.test.ts` | 业务中立：三个 Catalog 跑同一张检查表，业务词不触发特例 |
-| `parity.test.ts` | Koa 与原生 http 两个公开入口对测（含慢消费：停读的客户端在两条路径上都让运行失败且不提交）；transport 可替换 |
+| `parity.test.ts` | Koa 与原生 http 两个公开入口对测（含慢消费：停读的客户端在两条路径上都让运行失败且不提交；查询接口：done 没有送达时经 HTTP 确认提交事实、未配置 read 准入时都是 403）；transport 可替换 |
 
 写用例时的三条约定：
 

@@ -6,7 +6,7 @@ Nexus UI 是基于 A2UI v0.9 消息模型的受宿主约束的 Agent UI Runtime 
 
 ## 当前状态
 
-Nexus core/React/参考 server、独立宿主 Demo 已证明生成 → guard → SSE → 渲染 → action → 同 surface patch。Catalog Contract 带版本与 hash，可发现、校验并用于外部 Agent 接入。四包可在仓库之外经本地 tarball 安装、类型检查、构建并运行，完整门禁（全新克隆与远端 CI）已通过；当前仍是私有包，尚未发布。内存 surface 快照和 action ledger 不代替业务事务。
+Nexus core/React/参考 server、独立宿主 Demo 已证明生成 → guard → SSE → 渲染 → action → 同 surface patch。Catalog Contract 带版本与 hash，可发现、校验并用于外部 Agent 接入。四包可在仓库之外经本地 tarball 安装、类型检查、构建并运行，完整门禁（全新克隆与远端 CI）已通过；四包定版 `0.1.0-alpha.0`（dist-tag `alpha`），发布动作由仓库所有者本人执行，发布后按下一节安装。内存 surface 快照和 action ledger 不代替业务事务。
 
 **S1/S2 已交付并验收**：安全基线与业务中立装配、Catalog Contract v2、声明式输入与 action、服务端权威准入、固定运行结果，以及参考消费方迁移。S2 于 2026-10-21 完成验收，随 `eb5f8cd` 于 2026-10-22 推送；验收证据与限制见 [S2 验收报告](docs/tasks/S2-ACCEPTANCE.md)。
 
@@ -18,6 +18,26 @@ Nexus core/React/参考 server、独立宿主 Demo 已证明生成 → guard →
 
 **S6.1（2026-12-17）**：不依赖 Koa 的 HTTP 入口。`createAgentHttpHandlers` 让原生 http、Express、Fastify 等宿主拿到与 Koa 路由同一份请求语义与 SSE 治理——此前这类宿主只能自己写，S5 的对测量到同一个慢客户端在 Koa 路径上运行失败且不提交、在原生宿主上却照常提交。现在两条路径结论相同：server 包 467 项、仓外安装夹具 41 项通过。
 
+**S6.2（2026-12-17）**：数据模型寻址对齐官方，同一目标只有一种规范写法。此前 `/items/01`、`/items/1.0`、`/items/0x1` 都落到下标 1，`/foo/` 会写出空字符串键；现在这些别名读为不存在、写入被拒，非法转义 `~2` 在准入处拒绝，带斜杠的写法归到同一路径。core 包 404 项通过，官方套件复判见下节。
+
+**S6.3（2026-12-17）**：组件结构校验，规则同官方。此前循环引用、自引用、悬空引用、孤儿组件、缺 root 全部放行；现在每条消息拒绝成环、自引用与嵌套超过 50 层，运行收尾要求 root 存在、引用完整，并且这一轮新增的组件都接进了 root 的树，否则运行失败、不提交。流式进行中子组件与 root 仍然可以晚到。主题可按 Catalog 声明的 schema 校验。官方套件复判：「应拒不拒」从 26 例降到 1 例。
+
+**S6.4（2026-12-17）**：校验失败时产出官方形状的错误消息，Agent 拿得到「哪里错了」并能自纠。此前拒绝只有本地的边界码和一句中文说明，没有位置，也没有官方错误码；现在 Agent 输出被拒时，Session 的 `error` 事件带 `a2uiError`——官方的 `{ version, error: { code, surfaceId, path, message } }`，错误码用 `VALIDATION_FAILED`、`INTEGRITY_ERROR`、`RECURSION_LIMIT_EXCEEDED`、`CATALOG_NOT_FOUND`，`path` 指到出问题的组件与字段（如 `/components/1/text`、`/theme/primaryColor`）。宿主把它原样转回给 Agent。官方 `error_responses` 的 v0.9 用例复判为等价，可判 114 例里等价 52 例。
+
+**S6.5（2026-12-17）**：查询类接口有了不依赖 Koa 的处理器。此前原生 http、Express、Fastify 宿主只能拿到 generate/action 两个处理器，运行记录、固定提交、已公开的 Catalog 这些查询接口只有 Koa 路由——宿主要么自己再写一份，要么用不了「done 丢失后经查询恢复」这条链路。现在 `createAgentHttpHandlers` 一并给出 health、catalog-contract、published-catalogs、runs、surface-state、agent-onboarding 六个处理器，与 Koa 路由是同一份判定，状态码与响应体逐字相同。仓外夹具在原生 http 服务上走通了 done 丢失后的恢复：经 HTTP 查到那次运行的固定提交，再交给会话恢复。
+
+**S6.6（2026-12-17）**：标准组件的颜色与卡片阴影全部改读 CSS 变量，宿主在任意祖先元素上给变量赋值即可换肤。此前颜色写死在组件里（主按钮 `#2563eb`，已选项与滑块是另一套青色），想改样子只能整套替换 renderMap；暗色宿主里卡片的文字还会跟着宿主变浅，落在白底上看不清。品牌归宿主：Agent 在 `createSurface.theme` 里带的 `primaryColor` 默认不生效，宿主用 `allowAgentTheme` 显式授权后才作用到那一个 surface，主色上的文字色按对比度自动选白或深。另外三处：标题 `h1`–`h5` 走字号阶梯；`renderMap` 改成局部覆盖，只写要替换的组件；主按钮、勾选框、已选项与滑块统一用主色。React 包 132 项；无头 Chrome 上 64 项颜色核对逐项一致。
+
+## 安装
+
+alpha 发布后（Node 24+，仅 ESM）：
+
+```bash
+pnpm add @nexus-ui/core@alpha @nexus-ui/client@alpha @nexus-ui/react@alpha @nexus-ui/server@alpha
+```
+
+只用服务端的宿主装 `@nexus-ui/core` 与 `@nexus-ui/server`；浏览器端装 `@nexus-ui/core`、`@nexus-ui/client` 与 `@nexus-ui/react`。四个包同版本发布，请用同一个 dist-tag，避免预发布版本之间错配。
+
 ## 首发支持子集与限制
 
 以下是 alpha 声明支持的范围；契约细节见 [SPEC §1](docs/SPEC.md)。
@@ -25,12 +45,14 @@ Nexus core/React/参考 server、独立宿主 Demo 已证明生成 → guard →
 | 方面 | 支持 | 不支持 |
 | --- | --- | --- |
 | 协议消息 | A2UI `v0.9` 的 `createSurface`、`updateComponents`、`updateDataModel`、`deleteSurface`（core 支持；guarded Agent 流不发出它） | 其它协议版本；`sendDataModel` 端到端 |
-| 组件 | 17 个标准组件：Text、Image、Icon、Row、Column、List、Card、Tabs、Divider、Button、TextField、CheckBox、ChoicePicker、DateTimeInput、Slider、Video、AudioPlayer；宿主可声明自有组件 | 官方 18 个里的 Modal；List 的 ChildList 模板；`theme` 只保存，标准组件不消费 |
-| 表达与校验 | `checks` 子集 required、regex、length、numeric、email（默认只为 TextField、Slider、Button 启用） | 任意 FunctionCall、组合 checks |
+| 组件 | 17 个标准组件：Text、Image、Icon、Row、Column、List、Card、Tabs、Divider、Button、TextField、CheckBox、ChoicePicker、DateTimeInput、Slider、Video、AudioPlayer；宿主可声明自有组件 | 官方 18 个里的 Modal；List 的 ChildList 模板 |
+| 主题与换肤 | 标准组件的颜色与卡片阴影读 CSS 变量，宿主在任意祖先元素上赋值即换肤；`renderMap` 可只替换个别组件；Agent 的 `createSurface.theme.primaryColor` 经宿主 `allowAgentTheme` 授权后作用于该 surface（`theme` 的其余字段只校验保存） | 悬停、聚焦等交互状态与亮暗成套的令牌（随渲染层拆包补上）；Agent 写自由样式 |
+| 表达与校验 | `checks` 子集 required、regex、length、numeric、email（默认只为 TextField、Slider、Button 启用）；组件结构校验（每条消息拒绝环、自引用与嵌套超过 50 层，运行收尾查 root、引用与可达性） | 任意 FunctionCall、组合 checks |
 | 运行环境 | Node 24+、pnpm 9+；仅 ESM（`.js` 与 `.d.ts`）；React 与 React DOM 18+；fetch/SSE 传输 | CJS、UMD、IIFE；source map；WebSocket、A2A、MCP 传输 |
-| 服务端接入 | Koa 路由（`koa` 为可选 peer）；不依赖 Koa 的 HTTP 处理器与发送层（原生 http、Express、Fastify） | 业务权限、业务事务与副作用，由宿主负责；查询类路由只有 Koa 版 |
+| 服务端接入 | Koa 路由（`koa` 为可选 peer）；不依赖 Koa 的 HTTP 处理器与发送层（原生 http、Express、Fastify）：generate、action，以及 health、catalog-contract、published-catalogs、runs、surface-state、agent-onboarding | 业务权限、业务事务与副作用，由宿主负责 |
+| 错误回传 | Agent 输出被校验拒绝时产出官方 `error` 消息（`code`、`surfaceId`、`path`、`message`），core 的 `toA2UIErrorMessage` 与 Session `error` 事件的 `a2uiError`；报错文本是中文 | 把 `error` 消息送达 Agent 的通道，由宿主负责 |
 
-与官方一致性套件有差距：对官方 `conformance/core` 里适用于 v0.9 的校验与消息处理用例，core 的等价率是 19/78（2026-12-16）。主要差距是组件结构校验（循环引用、悬空引用、孤儿组件、缺 root 都不拒绝）、对外错误消息的形状与错误码、FunctionCall 与 ChildList 模板等能力。渲染树构建有节点数与深度上限，结构问题不会耗尽资源；Nexus 不宣称官方 Basic Catalog 兼容。
+与官方一致性套件有差距：对官方 `conformance/core` 的 25 个套件里适用于 v0.9 的 395 例，可判的 114 例中 core 与官方等价 52 例（2026-12-17，判卷时按官方判卷器的默认配严格口径）；其余 281 例属于本仓没有对应 API、设计不同或声明不支持的能力。剩下的主要差距是报错文本与官方不同（错误码与位置已按官方对齐）、FunctionCall 与 ChildList 模板等能力。渲染树构建有节点数与深度上限，结构问题不会耗尽资源；Nexus 不宣称官方 Basic Catalog 兼容。
 
 浏览器关键路径只在内置浏览器（Chromium 152，1280×720 与 390×844）上执行过；系统 Chrome 158 只验证了样式层叠。Firefox、Safari、Edge、触摸、DPR≠1 与屏幕阅读器未验证。
 
@@ -106,5 +128,7 @@ pnpm test                # 各包测试 + 发行脚本自身的测试
 pnpm release:check       # 当次四包产物检查（先构建四包）
 pnpm fixture:install     # 仓外安装夹具（先构建四包；需要安装其余依赖）
 ```
+
+发布 alpha（仅仓库所有者，先提交并推送）：`pnpm publish:alpha`，它显式带 `--tag alpha`。不要直接运行 `pnpm publish`：pnpm 9 不读 `package.json` 里的 `publishConfig.tag`，`pnpm -r publish --dry-run` 的演练显示这样会把预发布版本发成 `latest`。发布前可先用 `pnpm -r publish --dry-run --no-git-checks --tag alpha` 演练，输出里应看到四个包都是 `with tag alpha`。
 
 仓内测试只证明当前仓库行为。仓外安装由 `pnpm fixture:install` 在仓外项目里（`~/.cache/nexus-ui/install-fixture`，用完即删）把当次四包作为本地 tarball 安装，再做两种类型检查、浏览器构建、夹具用例与运行核对，不使用 workspace 链接，也不从 registry 取 `@nexus-ui/*`；模板与接入要点见 [fixtures/sdk-install](fixtures/sdk-install/README.md)。证据与限制见 [S5 验收报告](docs/tasks/S5-ACCEPTANCE.md)。mock 演示结果不代表真实业务收益。

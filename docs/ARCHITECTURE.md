@@ -24,7 +24,7 @@ Nexus_UI/
 ├─ packages/
 │  ├─ nexus-client/           框架无关会话、预览/提交与 fetch/SSE transport
 │  ├─ nexus-core/             现有协议、Catalog、状态与绑定内核
-│  ├─ nexus-react/            现有 Provider、renderer、17 标准组件
+│  ├─ nexus-react/            现有 Provider、renderer、17 标准组件、主题变量（theme/）
 │  └─ nexus-server/           SDK 装配、guard、SSE 传输（参考服务已迁出，无 src/main.ts）
 ├─ web/nexus-playground/      开发者试验台前端，/api 代理到参考服务 3001
 ├─ examples/
@@ -68,10 +68,10 @@ flowchart TB
 
 | 模块            | 负责                                                                          | 验收归属                                   |
 | --------------- | ----------------------------------------------------------------------------- | ------------------------------------------ |
-| core            | 协议/Profile、Catalog/schema、JSON Pointer、状态更新、VNode、输入/action 原语 | conformance、纯状态与安全反例              |
+| core            | 协议/Profile、Catalog/schema、组件结构校验（`catalog/topology`）、对外错误消息的映射（`protocol/errors`）、JSON Pointer、状态更新、VNode、输入/action 原语 | conformance、纯状态与安全反例              |
 | client  | run/surface 会话状态、预览与提交协调、终态、取消、恢复、transport 适配        | headless 会话测试与浏览器接入              |
 | React           | runtime/context、按 surface 订阅、组件映射与交互门控                          | 布局嵌入、多 surface、自定义控件与可访问性 |
-| server          | 候选准入、surface 快照、action 输入准入、调度与提交；Koa/原生 http/RPC 薄适配 | 通用运行测试、HTTP 时序与资源反例          |
+| server          | 候选准入（逐条含进行中的结构检查，收尾含完整的结构检查；拒绝带官方 `error` 消息）、surface 快照、action 输入准入、调度与提交；Koa/原生 http/RPC 薄适配 | 通用运行测试、HTTP 时序与资源反例          |
 | playground      | 模型装配、联系人/任务/Workbench 演示、调试 UI                                 | 示例可用性，不决定 SDK 业务范围            |
 | standalone host | 自有 Catalog、布局、控件、handler 的完整接入                                  | SDK 独立安装与集成验收                     |
 | agent-demo      | 应用业务场景、数据与事务                                                      | 应用自己的 docs 与验收                     |
@@ -119,9 +119,9 @@ dispatch(message) ────────────────────�
   → onRender(root, surfaceId)
 ```
 
-单条非法消息记录结构化错误并丢弃，同 chunk 后续消息可继续；这只是单消息接受语义，不承诺运行级回滚。组件/dataModel 可渐进到达，缺失引用显示占位。
+单条非法消息记录结构化错误并丢弃，同 chunk 后续消息可继续；这只是单消息接受语义，不承诺运行级回滚。组件/dataModel 可渐进到达，缺失引用显示占位；进行中的结构检查只拒绝环、自引用与超深（DESIGN D16）。
 
-CoreStore 每 runtime 一份，按 surfaceId 隔离。JSON Pointer 更新不可变；树构建使用显式栈、环检测、共享子树 memo、节点/深度预算。继续使用有界整树重建，不自研 reconciler。
+CoreStore 每 runtime 一份，按 surfaceId 隔离。JSON Pointer 更新不可变；路径语法在 `dataModel` 定义一次（`isValidDataPath`、`parseDataPath`），协议校验、数据模型的读写删、输入写回与 server 的输入准入都调用它（DESIGN D15）。组件结构校验只有一份实现（`catalog/topology.ts`）：runtime 的每条消息检查与收尾检查、server 的 guard 与 verifier、`restoreSurfaceView` 都调用它。校验拒绝的错误记录带载荷内的位置与官方分类，`toA2UIErrorMessage` 是把它转成官方 `error` 消息的唯一一处：server 的 guard 拒绝经它得到 `a2uiError`，随运行终态进入 Session 的 `error` 事件，由宿主转回给 Agent（DESIGN D17）。树构建使用显式栈、环检测、共享子树 memo、节点/深度预算。继续使用有界整树重建，不自研 reconciler。
 
 ### 4.2 受控状态接口（S4.1.2 已实施）
 
@@ -144,7 +144,7 @@ client session 创建并持有稳定 runtime、运行状态和 transport；React
       → Surface(surfaceId=B)
 ```
 
-`createClientSession` 已由 client 根入口导出（S4.1.1/§7 会话与传输）；`A2UISurface` 已从 React 根入口导出（API 2）；S4.2 联合与 S4.4 阶段验收已完成。Provider 不输出固定 div；Surface 决定渲染位置并按 id 独立订阅。`A2UIPreview(view, renderMap)` 是无需 Provider 的只读展示，不接 transport、不写 runtime，展示已准入但可能未到齐的候选引用；宿主选择布局，预览不授予动作资格。更新/删除 B 不清空 A，Provider 配置重渲不重建 runtime。
+`createClientSession` 已由 client 根入口导出（S4.1.1/§7 会话与传输）；`A2UISurface` 已从 React 根入口导出（API 2）；S4.2 联合与 S4.4 阶段验收已完成。Provider 不输出固定 div；Surface 决定渲染位置并按 id 独立订阅。`A2UIPreview(view, renderMap)` 是无需 Provider 的只读展示，不接 transport、不写 runtime，展示已准入但可能未到齐的候选引用；宿主选择布局，预览不授予动作资格。更新/删除 B 不清空 A，Provider 配置重渲不重建 runtime。标准组件的颜色与卡片阴影读 `theme/` 定义的 CSS 变量，宿主在祖先元素上赋值即换肤；`A2UIProvider` 的 `allowAgentTheme` 决定是否把 Agent 的 `createSurface.theme.primaryColor` 写到 surface 根节点（默认不写）。renderMap 是对标准组件的局部覆盖，没有覆盖的类型回落到标准组件。标准组件的颜色与卡片阴影读 `theme/` 定义的 CSS 变量，宿主在祖先元素上赋值即换肤；`A2UIProvider` 的 `allowAgentTheme` 决定是否把 Agent 的 `createSurface.theme.primaryColor` 写到 surface 根节点（默认不写）。renderMap 是对标准组件的局部覆盖，没有覆盖的类型回落到标准组件。
 
 外部 runtime/session 由创建者销毁；Provider 自建 runtime 在卸载时释放。视图层使用可取消且稳定快照的订阅，避免 React 并发渲染下的状态撕裂。标准样式显式选择，不在 import 时注入全局动画。
 
@@ -184,7 +184,7 @@ S2.5 在完整 session 抽取前，通过生成/action 响应头 `X-Nexus-Run-Id
   → HTTP 适配：SSE 序列化、背压、慢消费期限、断开与收尾
 ```
 
-**当前结构（S3 已实施，2026-10-28 验收）**：`runtime/` 承载高层工厂、唯一 surface scheduler、运行句柄、候选校验、提交确认和预算；adapter 持有固定 Catalog、Policy、handler 与状态依赖。HTTP sender 只接线响应、Session 事件、背压和连接，不解释业务或另建队列。**请求语义单一来源（S6.1，2026-12-17）**：`api/run-request.ts` 持有 generate/action 的读体、形状校验与入队拒绝映射，`api/send-messages.ts` 持有 Session→SSE 发送；Koa 路由与原生 http 处理器各只提供连接面——怎么写 JSON 响应、怎么占用响应、交给宿主 access 钩子的上下文是什么。adapter/runtime/自定义 run 按 runManager 身份共用调度与记录所有者。公开签名及迁移见 SPEC §6 和 server README。
+**当前结构（S3 已实施，2026-10-28 验收）**：`runtime/` 承载高层工厂、唯一 surface scheduler、运行句柄、候选校验、提交确认和预算；adapter 持有固定 Catalog、Policy、handler 与状态依赖。HTTP sender 只接线响应、Session 事件、背压和连接，不解释业务或另建队列。**请求语义单一来源（S6.1，2026-12-17）**：`api/run-request.ts` 持有 generate/action 的读体、形状校验与入队拒绝映射，`api/send-messages.ts` 持有 Session→SSE 发送；Koa 路由与原生 http 处理器各只提供连接面——怎么写 JSON 响应、怎么占用响应、交给宿主 access 钩子的上下文是什么。**查询类接口判定单一来源（S6.5，2026-12-17）**：`api/query-handlers.ts` 持有 health、catalog-contract、published-catalogs、runs、surface-state、agent-onboarding 的参数校验、准入、状态码与响应体，`api/published.ts` 在装配期把要公开的 Catalog contract 与 onboarding contract 装配成一张表；Koa 路由是这份实现的薄适配，`createAgentHttpHandlers` 用同一份实现给出同名处理器，宿主的 access 钩子在两种传输上各拿到本传输的上下文。adapter/runtime/自定义 run 按 runManager 身份共用调度与记录所有者。公开签名及迁移见 SPEC §6 和 server README。
 
 运行事件使用 core Session v1 的类型、解析与序列检查：start 绑定调度内实际基准，候选经 guard 后发出，最终完整校验与 store 确认后才发 done；身份准备失败以 beforeStart error 收敛。提交事实为 notCommitted/committed/unknown，history/hook/记录/传输失败不能倒写已确认提交，ledger 在留存窗口内拒绝所有重复 action。
 
@@ -192,7 +192,7 @@ S2.5 在完整 session 抽取前，通过生成/action 响应头 `X-Nexus-Run-Id
 
 发布路由强制读取实际 adapter 的 Catalog 并核对声明 hash；adapter 每个 Catalog 首次发布/执行时固定副本，外部修改不能造成发布/执行分裂。onboarding 发布与消费共用内部完整校验（注册闸门、版本、hash、标准 prompt），无独立 executionRegistry 权威。按 surfaceId/runId 查询只读同一 runManager 中的固定结果；响应头在占用响应时写入。verifier 消费实际响应目的流并等待收完，使用成功 done 固定基准；报告 actionContext 是 handler 实际收到的权威参数隔离副本。RPC 完整序列化与并发关联复核已完成。**消费方迁移（S2.6，2026-10-20）**：两个参考服务经实际入口发布执行 Catalog（发布列表取自 adapter 固定声明）、宿主侧 surface→Catalog 映射提供精确可编辑白名单；两个参考浏览器在挂载前校验契约（版本/身份/Web Crypto 复算 hash/标准 prompt/注册闸门）、以 `X-Nexus-Run-Id` 响应头关联成功 done 并核对 catalog/hash、请求代次在逐帧写入前核对，取消/切换 Catalog/卸载立即失效、在途重复 action 忽略、生成只接受本次创建且含 root 的请求 Catalog 视图（拒绝 done-only 贴旧视图）、按发送快照确认草稿并恢复请求期间的新编辑为可见本地草稿（core `extractLatestInputDrafts`/`confirmInputDrafts`）；两组无关 Catalog（Basic 表单、中立 scorecard）完成连续两次 action 与双 surface 隔离 headless 对测。hash 以 JSON 传输形状规范化后计算，省略字段与显式 undefined 等价。上述消费方边界于 2026-10-21 复审修正；完整调度/背压/commitState 归 S3，Session 与 client 包归 S3/S4。
 
-运行模块不接受 Koa Context，不通过 HTTP 层回写 `streamClaimed` 来转移锁所有权。HTTP 适配器保留已有调用时响应占用语义（Koa 路由、原生 http 处理器与 `sendAgentRunHttp` 同）；相同运行在非 HTTP 消费中无需伪造任何 HTTP 对象。Host 可保留自己的路由与认证栈：不启用参考 router 的宿主经 `createAgentHttpHandlers` 取得同样两个运行接口，背压、慢消费期限与断连取消不因框架而异（DESIGN D14）。
+运行模块不接受 Koa Context，不通过 HTTP 层回写 `streamClaimed` 来转移锁所有权。HTTP 适配器保留已有调用时响应占用语义（Koa 路由、原生 http 处理器与 `sendAgentRunHttp` 同）；相同运行在非 HTTP 消费中无需伪造任何 HTTP 对象。Host 可保留自己的路由与认证栈：不启用参考 router 的宿主经 `createAgentHttpHandlers` 取得同样的运行接口与查询类接口（health、catalog-contract、published-catalogs、runs、surface-state、agent-onboarding，S6.5），背压、慢消费期限与断连取消不因框架而异（DESIGN D14）。
 
 ### 6.2 生成与 action 顺序
 

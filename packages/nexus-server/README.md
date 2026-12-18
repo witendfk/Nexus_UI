@@ -34,7 +34,7 @@ SSE 事件（Session v1，SPEC §5.4；消费方按事件名分派）：
 - `start`：运行身份与基准（sessionVersion/runId/surfaceId/catalogId/contractVersion/catalogHash；action 运行携带调度内实际快照的 `surfaceRevision`）。
 - `message`：`data` 是一个已校验的 A2UI 消息，不掺任何运行元数据。
 - `done`：data 直接承载本次固定 `NexusSurfaceCommit`，语义是 UI 提交成功；不代表宿主业务副作用的事务结果。
-- `error`：运行失败终态，携带 runId/surfaceId/code（RUN_ADMISSION_REJECTED 等 Session 错误码枚举）/commitState（notCommitted|unknown）与截断的结构化 diagnostics；每次流恰一个终态，EOF 不是终态。
+- `error`：运行失败终态，携带 runId/surfaceId/code（RUN_ADMISSION_REJECTED 等 Session 错误码枚举）/commitState（notCommitted|unknown）与截断的结构化 diagnostics；每次流恰一个终态，EOF 不是终态。Agent 输出被校验拒绝时另带 `a2uiError`——官方 A2UI `error` 消息 `{ version, error: { code, surfaceId, path?, message } }`（错误码 `VALIDATION_FAILED`、`INTEGRITY_ERROR`、`RECURSION_LIMIT_EXCEEDED`、`CATALOG_NOT_FOUND`），宿主原样转回给 Agent 供其自纠；运行、准入、传输、取消类的失败不带。Koa 路由与原生 http 处理器写出同一形状。
 
 ## 显式装配契约
 
@@ -46,7 +46,7 @@ SSE 事件（Session v1，SPEC §5.4；消费方按事件名分派）：
 - `AgentAdapterOptions.policy` 支持注入部分或完整 host policy；未注入时 SDK 施加零条业务规则（无媒体关键词、无搜索/表单/Workbench 流程校验）。注入策略仍然运行在协议、Profile、Catalog 和生命周期 guard 之后。
 - Agent guard 的序列选项 `catalogId`/`registry`/`supportedActions` 必填；action 挂载组件不再按 Button/TaskButton 名称特判（声明式能力归属 Catalog v2，见 SPEC §4）。
 - `AgentAdapter` 持有每实例隔离的 `runManager`，宿主可在构造时注入；router 与 `sendAgentRun(ctx, run, options)` 自动复用。显式 manager 必须是同一实例；原始自定义 `AgentRun` 必须向 sender 显式提供 manager。`sendAgentRun` 只有三参签名；旧的 idPrefix 四参槽位已删除（S2.6.5），运行标识只来自 `run.runId`。
-- `AgentAdapterOptions.editablePaths(surfaceId)` 由宿主可信装配按 surface 提供精确 JSON Pointer 白名单；缺省即全部拒绝非空 `inputs`（`inputs: []` 的 action 不受影响）。surface→Catalog 的映射由宿主自己维护（参考示例在 `onGenerationCommitted` 记录、有界容量、未记录即返回空数组，fail-closed），不从模型或浏览器推断可编辑路径。
+- `AgentAdapterOptions.editablePaths(surfaceId)` 由宿主可信装配按 surface 提供精确 JSON Pointer 白名单；缺省即全部拒绝非空 `inputs`（`inputs: []` 的 action 不受影响）。白名单与绑定路径都先归一成规范形（去掉空段，`/a/` 与 `/a` 是同一路径）再比较，同一目标的两种写法算重复。surface→Catalog 的映射由宿主自己维护（参考示例在 `onGenerationCommitted` 记录、有界容量、未记录即返回空数组，fail-closed），不从模型或浏览器推断可编辑路径。
 - `external-agent.ts` 提供最小 HTTP JSONL RPC helper，可把初始生成与业务 action 转发给宿主自有 Agent；输出仍必须通过同一 Agent guard。
 
 ## S3 高层运行入口与访问准入（2026-10-27 已实施）
@@ -77,30 +77,40 @@ try {
 
 ## 不依赖 Koa 的 HTTP 入口
 
-自己承载 HTTP（原生 http、Express、Fastify 等）的宿主用 `createAgentHttpHandlers({ runtime })` 接运行接口，不必自己读请求体、校验请求形状、映射拒绝状态码或拼 SSE：处理器与 `createAgentRouter` 的 `/api/a2ui/generate`、`/api/a2ui/event` 共用同一份实现，状态码、拒绝文案、请求体上限与超时、SSE 背压与慢消费期限、断连即取消都一致。
+自己承载 HTTP（原生 http、Express、Fastify 等）的宿主用 `createAgentHttpHandlers({ runtime })` 接运行接口与查询接口，不必自己读请求体、校验请求形状、映射拒绝状态码、拼 SSE，也不必为查询类路由再写一份判定：运行接口与 `createAgentRouter` 的 `/api/a2ui/generate`、`/api/a2ui/event` 共用同一份实现，状态码、拒绝文案、请求体上限与超时、SSE 背压与慢消费期限、断连即取消都一致；查询接口与同名的 Koa 路由共用同一份判定，状态码与响应体逐字相同。
 
 ```ts
 import { createServer } from 'node:http';
 import { createAgentHttpHandlers, createAgentRuntime } from '@nexus-ui/server';
 
 const runtime = createAgentRuntime({ registry, access, actionHandlers, createGenerationSource });
-const handlers = createAgentHttpHandlers({ runtime });
+const handlers = createAgentHttpHandlers({ runtime, catalogContracts });
+
+// 路径、方法与鉴权归宿主；请求语义、判定与 SSE 治理在处理器里。
+const queries = {
+  '/health': handlers.health,
+  '/api/a2ui/catalog-contract': handlers.catalogContract,
+  '/api/a2ui/published-catalogs': handlers.publishedCatalogs,
+  '/api/a2ui/runs': handlers.runs,
+  '/api/a2ui/surface-state': handlers.surfaceState,
+  '/api/a2ui/agent-onboarding': handlers.agentOnboarding,
+};
 
 const server = createServer((req, res) => {
   const { pathname } = new URL(req.url ?? '/', 'http://localhost');
-  // 路径、方法与鉴权归宿主；请求语义与 SSE 治理在处理器里。
   const work =
     pathname === '/api/a2ui/generate' ? handlers.generate(req, res)
     : pathname === '/api/a2ui/event' ? handlers.action(req, res)
-    : Promise.resolve();
-  // 处理器只在占用响应之前 reject：宿主回自己的 5xx 即可。
-  work.catch((error) => { log(error); if (!res.headersSent) res.writeHead(500); res.end(); });
+    : queries[pathname];
+  // 运行接口的处理器只在占用响应之前 reject：宿主回自己的 5xx 即可；查询接口不会 reject。
+  work?.catch((error) => { log(error); if (!res.headersSent) res.writeHead(500); res.end(); });
 });
 ```
 
 - 处理器在响应被拒绝（JSON）或被占用（SSE，`X-Nexus-Run-Id` 已到达连接）后落定；之后的流式发送在后台继续，慢消费、断连与清理由 SDK 收尾。
-- 宿主 access 钩子收到的 `context` 是 `{ req, res }`（Koa 路由给的是 Koa Context），身份由宿主自己从头里取。
-- SSE 预算取自 runtime 装配的 `budgets`；可选项 `maxRequestBodyBytes`、`requestBodyTimeoutMs`、`streamDelayMs` 与 router options 同名同义。
+- 宿主 access 钩子收到的 `context` 是 `{ req, res }`（Koa 路由给的是 Koa Context），身份由宿主自己从头里取。运行记录与固定提交的查询沿用宿主的 `access.read`：入口级的 `access` 优先，缺省回落 adapter 装配的钩子，都没有时一律 403。
+- SSE 预算取自 runtime 装配的 `budgets`；可选项 `maxRequestBodyBytes`、`requestBodyTimeoutMs`、`streamDelayMs`、`catalogContracts`、`agentOnboarding`、`healthAgentMode`、`healthActionMode`、`access` 与 router options 同名同义。
+- `published-catalogs` 里指向自身的 URL 需要一个对外 origin。缺省按请求的 socket 与 `Host` 头拼出，SDK 不信任 `X-Forwarded-Host` / `X-Forwarded-Proto`；TLS 终止在反向代理之后的部署给 `publicOrigin`：字符串必须是不含路径的 http(s) origin（配置非法在装配时抛错），也可以给函数 `(req) => string`，由宿主决定何时信任转发头。
 - 只需要发送层时用 `sendAgentRunHttp(req, res, run, options)`，契约同 `sendAgentRun`，SSE 预算经 `sseOptionsFromBudgets(budgets)` 取得；只需要 action 信封解析时用 `parseNexusActionRequest(body)`（返回 `{ message, nexus }` 或 `null`）；宿主自己的其他 JSON 接口可用 `readJsonBody(req, { maxBodySize, timeoutMs })` 取得同一套上限与超时。
 - 处理器自己读请求体：这两个接口上不要再挂读体的中间件。2026-12-17 在仓外实测（Node 24.16、Express 5.3、Fastify 5.12）：Express 把 `req`/`res` 直接传入即可，但全局挂了 `express.json()` 之后 SDK 读到的是空流，请求按“缺 catalogId”被 400 拒绝；Fastify 传 `request.raw`/`reply.raw`，并先为 `application/json` 注册原样返回 payload 的 content-type parser——默认解析器会把请求体读走（同样 400），直接撤掉解析器则由 Fastify 回 415。实测两种框架下合法请求都收到完整 SSE 与 `done`，不合法请求回 400。
 
@@ -161,7 +171,11 @@ const router = createAgentRouter({
 
 口径提醒：`GET /api/a2ui/surface-state` 查询返回某次运行的固定结果，**不是视图恢复**——旧视图不能借查询换 revision；成功 `done` 表示 UI 已提交，**不表示宿主业务事务成功**。
 
-action 与生成的请求级校验（envelope、catalogId、access）在入队前返回 400/403/503；已接受运行的调度内失败经 SSE `error` 收场。每条消息下发前经过 `@nexus-ui/core` 结构校验和 Agent guard；生成流必须先 `createSurface`，后续只能更新同一 surface，且必须包含 `root`；action 响应只能 `updateComponents` / `updateDataModel`。提交前拒绝经 error 报告 notCommitted，store 确认丢失报告 unknown；已确认提交后的 history/hook 失败经 `onRunDiagnostic` 报告，仍保留 done 与提交事实。
+action 与生成的请求级校验（envelope、catalogId、access）在入队前返回 400/403/503；已接受运行的调度内失败经 SSE `error` 收场。每条消息下发前经过 `@nexus-ui/core` 结构校验和 Agent guard；生成流必须先 `createSurface`，后续只能更新同一 surface，且必须包含 `root`；action 响应只能 `updateComponents` / `updateDataModel`。
+
+组件结构另有两道检查，规则同官方。逐条检查拒绝引用成环、自引用与嵌套超过 50 层；流式进行中子组件与 root 可以晚到。运行收尾要求 root 存在、引用都完整，并且生成流的全部组件、action 流里这次新增或替换的组件都从 root 可达，否则运行失败、不提交。被这次补丁改写父节点而掉出树的旧组件照常接受。所以 action 想新增一块界面，要在生成时就把它接进 root 的树，或者在同一次响应里更新它的父节点。
+
+提交前拒绝经 error 报告 notCommitted，store 确认丢失报告 unknown；已确认提交后的 history/hook 失败经 `onRunDiagnostic` 报告，仍保留 done 与提交事实。
 
 HTTP action 仅接收 `{ message, nexus }`：message 是 v0.9 action，nexus 必含 sessionVersion/actionId/surfaceRevision/catalogHash/inputs。旧格式显式拒绝；服务端不查询最新快照补基准，也不重建 actionId。成功 `done` data 为该次提交固定的 `NexusSurfaceCommit`，其 runId 与本次 SSE ID 前缀一致，供消费方关联其实际视图。失败或缺 done 的视图不能继续 action。
 

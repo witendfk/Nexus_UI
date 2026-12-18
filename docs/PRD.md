@@ -40,7 +40,7 @@ Agent 输出与浏览器输入都不是业务事实。Catalog hash 表示契约�
 | ------------------ | --------------------------------------------------------------------------- | --------------------------------- |
 | `@nexus-ui/core`   | 框架与传输无关的协议、Catalog、绑定、surface 状态和 action 事件             | 已有；Catalog v2 与通用交互扩展已交付（S2） |
 | `@nexus-ui/client` | 框架无关的浏览器会话；fetch/SSE 适配、终态识别、预览/提交、取消及交互门控   | 已交付并阶段验收；会话/传输、隔离与恢复（S4）    |
-| `@nexus-ui/react`  | Provider、按 surface 渲染的视图、hooks、标准与自定义组件映射                | 已交付并阶段验收；Provider/Surface 与联合接入（S4） |
+| `@nexus-ui/react`  | Provider、按 surface 渲染的视图、hooks、标准与自定义组件映射、主题变量（换肤） | 已交付并阶段验收；Provider/Surface 与联合接入（S4），主题变量（S6.6） |
 | `@nexus-ui/server` | 框架无关的 guard、运行调度、action 准入和状态；可选 Koa/SSE 与外部 RPC 适配 | 已有；通用运行模块与 Koa 薄适配已交付（S3）   |
 
 当前为 core/client/react/server 四个私有包，client 与 React 组合已完成 S4 阶段验收。client 抽取自两处浏览器的重复会话逻辑，两处消费方已统一迁移；实际浏览器关键路径与限制见 [S4-ACCEPTANCE](tasks/S4-ACCEPTANCE.md)。仓外安装与最终发行门禁仍归 S5。guard、Catalog、Policy 暂作为包内模块维护；结构见 ARCHITECTURE，依据见 DESIGN。
@@ -62,7 +62,7 @@ Agent 输出与浏览器输入都不是业务事实。Catalog hash 表示契约�
 | --- | ---------------------- | -------------------------------------------------------------------------------------------------------- |
 | R1  | 受约束协议运行时       | JSONL 跨 chunk、消息顺序、surface 隔离、dataModel 和 VNode 更新确定；拒绝消息不落状态                    |
 | R2  | 同源能力契约           | Catalog schema、绑定、action 和 prompt contract 一致；前后端共享可复用校验规则，宿主 Policy 经显式注入   |
-| R3  | 可嵌入 React 视图      | Provider 不决定布局；两个 surface 可独立挂载、更新和删除；配置重渲不意外重建 runtime；自定义设计系统可用 |
+| R3  | 可嵌入 React 视图      | Provider 不决定布局；两个 surface 可独立挂载、更新和删除；配置重渲不意外重建 runtime；自定义设计系统可用：换肤只需覆盖 CSS 变量，替换个别组件只需在 renderMap 里写那一个 |
 | R4  | 完整交互扩展           | 新增展示、输入和 action 组件只需声明与注册；最新合法输入到达 handler；未声明字段、路径和类型被拒         |
 | R5  | 明确运行与失败语义     | 预览不可提交；EOF 不等于成功；失败/取消清理预览；失同步阻止旧界面继续 action；流结果与业务结果分开       |
 | R6  | 可组合服务端           | 相同候选流与 action 在 Koa 和非 Koa 消费中得到相同准入/提交结果；宿主自选 Agent、handler 和状态实现      |
@@ -94,6 +94,6 @@ workspace 直链、测试数量、旧 tarball 冒烟和业务演示成功不能�
 
 ## 6. 非目标与取舍
 
-首发集中于 React + Node、fetch/SSE 与版本化的 A2UI v0.9 子集。完整协议覆盖、Vue、多语言、WebSocket/A2A/MCP 适配、任意 FunctionCall、复杂表单平台、Agent 编排、通用认证、多租户 SaaS、分布式调度和业务持久化均不属于本轮目标。
+首发 alpha 只声明 React + Node、fetch/SSE 与版本化的 A2UI v0.9 子集。React 与 Vue 都是必须支持的目标：两者共用一个框架无关的渲染公共包（令牌、样式、组件行为），各自只保留绑定，排在 alpha 之后（见 CURRENT 的 S7）；alpha 之前不承诺 Vue。完整协议覆盖、多语言、WebSocket/A2A/MCP 适配、任意 FunctionCall、复杂表单平台、Agent 编排、通用认证、多租户 SaaS、分布式调度和业务持久化均不属于本轮目标。
 
 保留受限标准组件作为可选默认能力；业务组件与流程通过宿主注册。先使用有界整树重建，不自研 reconciler；增加基本性能观测与资源上限，精细增量优化由真实瓶颈驱动。数据 schema 支持范围必须显式版本化，禁止默默忽略不支持的约束。

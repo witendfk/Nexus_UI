@@ -23,25 +23,27 @@ server→client 消息采用 A2UI `version: 'v0.9'`，每个信封恰好一个 p
 {"version":"v0.9","updateDataModel":{"surfaceId":"s-1","value":{"title":"任务界面"}}}
 ```
 
-组件采用扁平 ID 表，容器通过 `children`/`child`/`tabs` 引用，绑定采用 JSON Pointer。生成流须含 `root`；action 流仅允许 `updateComponents`/`updateDataModel`。
+组件采用扁平 ID 表，容器通过 `children`/`child`/`tabs` 引用，绑定采用 JSON Pointer。生成流须含 `root`；action 流仅允许 `updateComponents`/`updateDataModel`。组件结构与主题的校验见 §1.2。
 
 当前 17 个标准组件为 Text、Image、Icon、Row、Column、List、Card、Tabs、Divider、Button、TextField、CheckBox、ChoicePicker、DateTimeInput、Slider、Video、AudioPlayer。List 仅静态 children；Button 仅 `action.event`。标准声明默认仅为 TextField/Slider/Button 启用 checks，子集为 required、regex、length、numeric、email；宿主可在自己的 Catalog 中显式启用其他组件的 checks。
 
-不支持任意 FunctionCall、组合 checks、ChildList 模板、Modal、`sendDataModel` 端到端和 WebSocket/A2A/MCP transport。 FunctionCall 豁免仅限通过结构与函数白名单校验的 `updateComponents.components[].checks[].condition`，仍递归检查其参数；普通 props、dataModel、theme 的同名 checks 键没有豁免。Theme 被保存但标准 React 组件尚不消费。自定义组件受 Catalog 与 Profile 共同约束；本地输入写回由当前 Catalog `inputs` 声明驱动，未声明即拒绝（S2.3，§4.3）；checks/action 挂载能力由当前 Catalog 决定。
+不支持任意 FunctionCall、组合 checks、ChildList 模板、Modal、`sendDataModel` 端到端和 WebSocket/A2A/MCP transport。 FunctionCall 豁免仅限通过结构与函数白名单校验的 `updateComponents.components[].checks[].condition`，仍递归检查其参数；普通 props、dataModel、theme 的同名 checks 键没有豁免。Theme 按 Catalog 声明的 `theme` schema 做字面值校验（§1.2）并保存；`primaryColor` 在宿主授权后由标准 React 组件消费（§7），其余字段只保存。自定义组件受 Catalog 与 Profile 共同约束；本地输入写回由当前 Catalog `inputs` 声明驱动，未声明即拒绝（S2.3，§4.3）；checks/action 挂载能力由当前 Catalog 决定。
 
 安全准入基线：`__proto__`/`constructor`/`prototype` 为保留段。`action.event.context` 的键与组件 props 层（非结构键）的自有键含保留段一律拒绝；`component.id` 与四处 `surfaceId` 三段全拒。Image/Video/AudioPlayer 的字面量 `url` 必须是 http(s) URL（core 公开 `isSafeMediaUrl`，经 URL 解析判定 protocol，不做字符串前缀匹配）；`{ path }` 绑定放行准入，由 React 三个媒体组件在解析后复用同一判定守卫，非法时不输出 `src` 并渲染带说明性 alt/aria 的占位。运行层防御与准入同口径：`resolveContext` 遇保留段键显式抛错，`buildProps` 跳过保留段键不写入 props。
 
-组件表、Catalog schema/Policy 表与 renderMap 查表只读取自有属性；renderMap 条目须为函数，未知或非法条目降级为占位，不调用原型链成员。`maxNodes`、`maxDepth`、`maxElements` 与各 store 的容量预算必须为正安全整数；非法值在 runtime/store 初始化或直接渲染调用时显式抛错，空树不跳过配置校验，零不表示关闭限制。
+组件表、Catalog schema/Policy 表与 renderMap 查表只读取自有属性，不调用原型链成员。renderMap 是对标准组件的局部覆盖：自有属性里的函数优先，没有覆盖的类型回落到 `standardRenderMap`；两处都没有的类型与不是函数的条目降级为占位。`maxNodes`、`maxDepth`、`maxElements` 与各 store 的容量预算必须为正安全整数；非法值在 runtime/store 初始化或直接渲染调用时显式抛错，空树不跳过配置校验，零不表示关闭限制。
 
-校验链为 Protocol → Profile → Catalog → 显式 Host Policy。已有诊断码为 `PROTOCOL_INVALID`、`LIFECYCLE_INVALID`、`FEATURE_UNSUPPORTED`、`CATALOG_UNSUPPORTED`、`POLICY_REJECTED`。诊断可带 `path`、`message`、`dataPath`。client→server 消息由服务端 action 边界处理，不属于 core 的 server→client 流入。
+校验链为 Protocol → Profile → Catalog → 显式 Host Policy。已有诊断码为 `PROTOCOL_INVALID`、`LIFECYCLE_INVALID`、`FEATURE_UNSUPPORTED`、`CATALOG_UNSUPPORTED`、`POLICY_REJECTED`。诊断可带 `path`、`message`、`dataPath`；错误记录自 S6.4 起另带载荷内的 `path` 与官方分类 `category`，回给 Agent 的官方 `error` 消息见 §1.3。client→server 消息由服务端 action 边界处理，不属于 core 的 server→client 流入。
 
 轻量 core runtime 未注入 `catalogRegistry` 时只执行 Protocol/Profile，不提供 Catalog 能力准入保证，也不隐式采用 SDK 标准声明；宿主需显式注入自己的 Catalog 来限制 checks/action 能力。
 
-官方用例当前基线（2026-10-17）：9 份用例，36 pass、44 已决策偏差、0 fail，位置为 `packages/nexus-core/tests/conformance-baseline.json`。偏差为 profile-unsupported 13、profile-catches-protocol-loose 23、degraded-value-constraint 5、scope-client-to-server 3。此次 checks 能力准入从 Profile 移至 Catalog 后，ChoicePicker 的 valid checks / length validation 与 CheckBox 的 valid checks 共 3 条由 Profile 不支持转为 pass；DateTimeInput 的 valid checks 用例仍因缺少 enableDate/enableTime 被拒，仅拒绝原因变化。此基线测试 Protocol/Profile，不证明默认标准 Catalog 已启用这些 checks，也不代表完整协议一致性。对官方 `conformance/core` 里适用于 v0.9 的校验与消息处理用例，core 的等价率为 19/78（2026-12-16），差距构成见 [S5 验收报告](tasks/S5-ACCEPTANCE.md) §5。历史 2026-09-30 基线为 33 pass / 47 偏差；后续改动须重跑并解释分类变化。
+官方用例当前基线（2026-10-17）：9 份用例，36 pass、44 已决策偏差、0 fail，位置为 `packages/nexus-core/tests/conformance-baseline.json`。偏差为 profile-unsupported 13、profile-catches-protocol-loose 23、degraded-value-constraint 5、scope-client-to-server 3。此次 checks 能力准入从 Profile 移至 Catalog 后，ChoicePicker 的 valid checks / length validation 与 CheckBox 的 valid checks 共 3 条由 Profile 不支持转为 pass；DateTimeInput 的 valid checks 用例仍因缺少 enableDate/enableTime 被拒，仅拒绝原因变化。此基线测试 Protocol/Profile，不证明默认标准 Catalog 已启用这些 checks，也不代表完整协议一致性。对官方 `conformance/core` 的 25 个套件里适用于 v0.9 的 395 例，可判的 114 例中 core 与官方等价 50 例（2026-12-17，S6.3 后复判；判卷按官方判卷器的默认给 Nexus 配严格口径，见 §1.2），差距构成见 [S5 验收报告](tasks/S5-ACCEPTANCE.md) §5。历史 2026-09-30 基线为 33 pass / 47 偏差；后续改动须重跑并解释分类变化。
 
 ### 1.1 core 写路径与状态规模（S4.0，2026-10-28）
 
-数组容器的路径写入只允许修改界内元素或在 `index === length` 处紧凑追加，跳过末尾的写入拒绝；删除只允许界内元素，仍以 `undefined` 保留长度。`setValueAtPath`、`removeAtPath` 与输入共用的 `setStrictPath` 拒绝数组越界时抛公开的 `DataModelResourceLimitError`（`code: 'RESOURCE_LIMIT_EXCEEDED'`）。缺失中间节点的协议写入同样不能造稀疏数组；对象路径的既有创建语义保留。
+数组容器的路径写入只允许修改界内元素或在 `index === length` 处紧凑追加，跳过末尾的写入拒绝。`setValueAtPath` 与输入共用的 `setStrictPath` 拒绝数组越界时抛公开的 `DataModelResourceLimitError`（`code: 'RESOURCE_LIMIT_EXCEEDED'`）。缺失中间节点的协议写入同样不能造稀疏数组；对象路径的既有创建语义保留。删除遇到不存在的目标（越界下标、经过非容器）不改动模型；界内删除仍以 `undefined` 保留数组长度。
+
+**路径语法（S6.2，2026-12-17）**：数据路径只有一处语法定义，与官方校验器的 `RELAXED_PATH_PATTERN` 相同。空串与 `/` 表示根；空段丢弃，`/a/`、`//a///b//` 与 `/a`、`/a/b` 是同一路径；段内除 `~0`、`~1` 外不得出现 `~`。数组只按规范十进制下标（`0` 或无前导零的整数）寻址：别名与越界读为不存在，别名下标与非法转义的写入、删除抛公开的 `DataPathSyntaxError`。保留段（`__proto__`、`constructor`、`prototype`）读为不存在，写入与删除抛错。协议校验在准入处拒绝非法转义：`updateDataModel.path` 省略或为空串表示整表替换，否则必须是以 `/` 开头的合法指针；`updateComponents` 的组件内任何对象上的字符串 `path` 都按同一模式检查，数据值（`updateDataModel.value`）不查。相对路径（首段不带 `/`）在绑定里合法，从数据模型根解析。`isValidDataPath` 与 `parseDataPath` 公开，宿主按同一规则判断与切段。稀疏写入（官方用 null 填充到下标 10000）仍拒绝。
 
 `A2UIRuntime` 的 `RuntimeOptions` 提供以下常开预算；省略时使用默认值，显式配置必须为正安全整数，`null`、0、负数、小数和非安全整数在构造时抛错。
 
@@ -57,6 +59,41 @@ server→client 消息采用 A2UI `version: 'v0.9'`，每个信封恰好一个 p
 资源预算不依赖 Catalog 是否注入；模型/组件规模限制属于 runtime 接受边界，公开低层 store 与 dataModel helper 不提供同等规模保证，也不构成进程内存硬配额。server 的完整快照预算（§6.6，含组件与 Catalog）与 core 的模型预算作用对象不同，不能互相替代；生成与 action 的 store 提交前数组越界均返回 `notCommitted + RESOURCE_LIMIT_EXCEEDED`。client 须独立执行本地校验，服务端已提交而本地拒绝时按 §5.2 失同步处理。
 
 迁移：这是 0.1.x 的资源行为收紧；过去依赖数组跳写的宿主应改为紧凑追加，需要更大状态的宿主显式配置 runtime 与 server 各自预算。不改变 A2UI v0.9、Catalog Contract 2 或 Session 1 的线上形状。
+
+### 1.2 组件结构校验与主题校验（S6.3，2026-12-17）
+
+**结构校验分两档。** 开关的字段名与语义同官方 `ValidationConfig` 的拓扑部分（`rootId`、`allowDanglingReferences`、`allowOrphanComponents`、`allowMissingRoot`、`maxDepth`），省略的项按严格处理。
+
+- **每条 `updateComponents`**：`RuntimeOptions.validationConfig` 省略时是流式进行中的口径（`IN_PROGRESS_TOPOLOGY`）——子组件与 root 可以晚于引用它们的组件到达，但引用成环、自引用与嵌套深度（默认 50，沿子组件引用从遍历起点计）当场以 `PROTOCOL_INVALID` 拒绝，状态不变。传 `validationConfig: {}` 即官方判卷器的严格口径：缺 root、悬空引用、孤儿同样在每条消息上拒绝。非法配置构造时抛错。
+- **收尾**：`runtime.checkSurfaceTopology(surfaceId, config?)` 按整棵树查 root、引用、环与深度；可达性只查上次检查以来新增或替换的组件——它们必须从 root 可达。被改写父节点而掉出树的旧组件是合法残留（协议没有删除单个组件的消息）。通过后这些组件算已检查；没通过则留着，下一次检查仍覆盖它们。纯函数 `validateComponentTopology`、`validateTurnTopology` 与 `childReferences` 从根入口导出。
+- **server 的运行**（生成流与 action 流同一口径）：进行中按第一档逐条检查；收尾按第二档检查已提交组件加本次补丁。生成流的全部组件、action 流里本次新增或替换的组件不可达，即运行失败、不提交（`boundaryCode: PROTOCOL_INVALID`）。宿主接入验收（verifier）按同一规则核对生成与 action 的结果。
+
+哪些字段算子组件引用：协议结构键 `children`、`child`、`tabs[].child`，加上当前宿主 Catalog 里 `fields[x].componentRef` 为 `true` 的字段（单个引用是字符串，列表引用是字符串数组）。标准组件名不分支。`restoreSurfaceView` 恢复完整视图时同样查 root、引用、环与深度，不查可达性。
+
+**主题**：Catalog 可选声明 `theme`（值 schema，与组件 props schema 同一子集，根必须是对象，全树不得声明 `dynamic`），它进入发布契约的 hash 输入。声明后 `createSurface.theme` 按它做字面值校验，不合法即拒绝该消息（`CATALOG_UNSUPPORTED`，诊断路径形如 `theme.primaryColor`）；不声明则任何对象都接受，只原样保存。`validateThemeDiagnostics` 从根入口导出，core runtime 与 server guard 共用。
+
+**结构键必填**：Catalog 可以把 `children`、`child`、`tabs` 声明为必填（在 `schema.properties` 里声明并列入 `required`）。缺失即拒绝并报 `<组件>.<键> 是必填字段`；它们的值仍由协议校验负责，props schema 不重复报形状。
+
+### 1.3 对外错误消息（S6.4，2026-12-17）
+
+消息被校验拒绝时，内核的错误记录 `A2UIError` 在既有的边界码、`surfaceId` 与 `diagnostics` 之外带两个可选字段，报错文本不变：
+
+- `path`：出错位置在消息载荷内的 JSON Pointer，口径同官方 `error.path`——相对载荷、不带载荷名，如 `/components/0/text`、`/components/1/children/0`、`/theme/primaryColor`、`/surfaceId`；信封上的问题是 `/version` 或未知字段名。定位不到具体字段时省略。
+- `category`：官方错误分类 `validation` | `integrity` | `recursion` | `catalog`；省略时按边界码推断。
+
+`toA2UIErrorMessage(error, fallbackSurfaceId?)` 把错误记录转成官方 client-to-server `error` 消息 `{ version: "v0.9", error: { code, surfaceId, path?, message } }`。分类到错误码的规则与官方 `mapErrorToRendererMessage` 一致，全仓只有这一份：
+
+| 拒绝原因 | 分类（或推断依据） | `error.code` | `path` |
+| --- | --- | --- | --- |
+| 属性、主题、组件类型、Profile 能力等消息校验 | `validation`；或不带分类且边界码不是 `LIFECYCLE_INVALID`/`POLICY_REJECTED` | `VALIDATION_FAILED` | 必带；定位不到时为 `/` |
+| surface 已存在或不存在、生成流顺序、`surfaceId` 与运行不一致 | `integrity`；或边界码 `LIFECYCLE_INVALID` | `INTEGRITY_ERROR` | 可选 |
+| 引用成环、自引用、嵌套超过深度上限 | `recursion` | `RECURSION_LIMIT_EXCEEDED` | 可选 |
+| Catalog 未注册 | `catalog` | `CATALOG_NOT_FOUND` | `/catalogId` |
+| 宿主 Policy 拒绝 | 边界码 `POLICY_REJECTED` | `POLICY_REJECTED`（官方通用错误允许的码） | 可选 |
+
+`surfaceId` 取记录上的，没有则取调用方给的兜底值，都没有是空串。`path` 只保留以 `/` 开头的 JSON Pointer；`VALIDATION_FAILED` 没有位置时补 `/`（官方 schema 的必填项），其余错误码定位不到时省略该键。
+
+Catalog 诊断的逻辑路径只有一种写法：组件是 `<组件类型>.<字段路径>`（数组下标写成 `tags[1]`），主题是 `theme.<字段>`。`diagnosticPathToPointer(path, 1)` 去掉首段得到字段在载荷内的位置；core runtime 与 server guard 用它把诊断接到 `/components/<序号>` 上。收尾的结构检查针对整棵树，出问题的组件不一定在某一条消息里，这时只给分类不给位置。
 
 ## 2. 当前 Catalog 与公开 API
 
@@ -83,7 +120,7 @@ server 根入口提供 AgentAdapter、router、guard 校验函数、Policy 注�
 | `GET /api/a2ui/agent-onboarding?catalogId=` | 返回 Agent 接入约束与验收描述                        |
 | `GET /api/a2ui/runs?surfaceId=`             | 运行记录查询；宿主 `access.read` 准入，未配置默认 403 |
 
-不用 Koa 的宿主经 `createAgentHttpHandlers({ runtime })` 得到同样两个接口的处理器（`generate(req, res)` / `action(req, res)`，接 Node 原生 `IncomingMessage`/`ServerResponse`）：读请求体、请求形状与拒绝文案、入队拒绝的状态码、入队与 SSE 发送都和上表两个路由共用同一份实现；路径与方法判定、鉴权中间件仍归宿主。处理器在响应被拒绝（JSON）或被占用（SSE）后落定，只在占用之前 reject。
+不用 Koa 的宿主经 `createAgentHttpHandlers({ runtime })` 得到运行接口与查询类接口的处理器（接 Node 原生 `IncomingMessage`/`ServerResponse`）：`generate(req, res)` / `action(req, res)` 的读请求体、请求形状与拒绝文案、入队拒绝的状态码、入队与 SSE 发送，和上表两个路由共用同一份实现；`health` / `catalogContract` / `publishedCatalogs` / `runs` / `surfaceState` / `agentOnboarding` 的判定顺序、状态码、响应体与准入，和上表的查询路由及 `/health` 共用同一份实现（S6.5）。路径与方法判定、鉴权中间件仍归宿主。运行接口的处理器在响应被拒绝（JSON）或被占用（SSE）后落定，只在占用之前 reject；查询类处理器不会 reject，拒绝都以状态码回应。
 
 当前 HTTP 要求 `{ message, nexus }`。message.action 必含 name、surfaceId、sourceComponentId、可解析 timestamp 和对象 context；可选 actionId 若提供须与 nexus.actionId 一致。generate/action 在入队前先经宿主 `access.generate/action` 准入（缺省 403，S3.5 已实施），随后与所有消费路径共用同一 runtime 调度：快照/action 声明与 handler 查找 → ledger → nexus/来源/整批输入准入 → 参数重算与可选 resolver → handler → 固定 Catalog patch guard → revision/epoch 比较并提交 UI（顺序见 §5.4/§6.2）。
 
@@ -111,7 +148,7 @@ SSE `start`/`message`/`done`/`error` 即 §5.4 Session v1 事件；`sendAgentRun
 
 | 声明                                | 字段                                                                    | 约束                                                                                                                                                                         |
 | ----------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CatalogDefinitionV2`               | `catalogId`、`components`、`actions`                                    | `actions` 必填，展示型显式 `[]`；`components` 为组件名到声明的表，每个发布组件必须携带完整声明，name-only 条目不再存在                                                       |
+| `CatalogDefinitionV2`               | `catalogId`、`components`、`actions`、`theme?`                        | `actions` 必填，展示型显式 `[]`；`components` 为组件名到声明的表，每个发布组件必须携带完整声明，name-only 条目不再存在；`theme?` 是 `createSurface.theme` 的值 schema（§1.2），缺省表示不校验主题 |
 | `CatalogComponentDeclaration`       | `schema`（必填）、`fields?`、`inputs?`、`action?`、`checks?`、`origin?` | `fields`/`inputs` 的键必须是 `schema.properties` 已声明字段；`inputs` 键还必须是 `dynamic` 非 `forbidden` 的可绑定字段，值 schema 描述浏览器提交的字面值、不得声明 `dynamic` |
 | `CatalogFieldPolicyV2`              | `origin?`、`componentRef?`                                              | 只承载字段元数据；绑定能力唯一权威是 schema 节点的 `dynamic`（未声明即 `forbidden`），`fields` 不再声明 `binding`                                                            |
 | `CatalogActionDeclaration`          | `name`、`sources`、`paramSchema?`                                       | `sources` 是允许挂载该 action 的组件名（非空、无重复、均为已声明组件）；`paramSchema` 缺省表示重算参数必须是空对象                                                           |
@@ -123,7 +160,7 @@ SSE `start`/`message`/`done`/`error` 即 §5.4 Session v1 事件；`sendAgentRun
 
 - 未知键一律拒绝：`CatalogDefinitionV2`、组件声明、action 声明、字段/checks/action policy 与 schema 节点出现未定义键（含拼写错误）即报错，不静默忽略；`fields` 中的 `binding` 键属 v1 双源声明，同样按未知键拒绝。
 - 不支持的 schema 语法注册报错；`pattern` 的注册口径与运行期有界求值引擎一致——原生 RegExp 可编译但 `compileSafeRegExp` 不支持的语法在注册时拒绝，不允许先注册再在取值时失败。
-- 矛盾声明拒绝：`action.required` 组件不在任何 `sources` 中；`inputs` 指向不可绑定字段；`fields` 键不在 `schema.properties` 中；`checks.enabled` 为 true 但 `functions` 为空；`sources` 引用未声明组件。
+- 矛盾声明拒绝：`action.required` 组件不在任何 `sources` 中；`inputs` 指向不可绑定字段；`fields` 键不在 `schema.properties` 中；`checks.enabled` 为 true 但 `functions` 为空；`sources` 引用未声明组件；`theme` 的根不是对象或全树某处声明了 `dynamic`（主题是字面值）。
 - 校验收紧：`checks.functions` 必须是受支持函数子集；`binding`/`origin` 枚举值非法即报错（v1 对两者静默放行）。
 - 标准组件复用 SDK 以同一声明机制提供的定义，宿主按需组合；不另保留按组件名驱动的输入/checks/action 解释器。
 
@@ -131,7 +168,7 @@ SSE `start`/`message`/`done`/`error` 即 §5.4 Session v1 事件；`sendAgentRun
 
 - 浏览器本地写回（已实施，S2.3）：渲染层只上报 `{ componentId, property, value }`，core 的 `setInputValue` 按当前宿主 Catalog 从已提交组件的 `{ path }` 绑定解析目标路径，并按该属性 `inputs` 声明的值 schema 严格校验字面值。未注入 registry、组件或属性未声明（`inputs` 键是唯一可写入口）、值不符、绑定缺失、保留段路径与写路径失败（如中间节点非容器）一律显式拒绝，已提交状态与输入草稿保持不变；写回成功才更新本地 dataModel 并记录输入草稿。草稿按 surface 保存「组件 + 绑定属性」的最新值，调用入参、模型、草稿与每次 `getLatestInputs` 返回的 `NexusActionInput[]` 均持有独立值快照。草稿关联写入时的 Catalog、组件类型、绑定路径及组件能力声明；每次接受组件更新后立即清除失效条目（类型改变、绑定缺失或改址、属性不可写、声明变化），提取时再次核对来源并清除失效项。恢复原组件或路径不会复活旧草稿；同类型同绑定且声明未变的属性更新保留草稿；被拒的组件更新不使草稿失效。`deleteSurface` 清理该 surface。本地校验只服务状态正确性，不能替代服务端权威准入。
 - 发送快照与草稿确认（已实施，S2.6.4.1）：消费方组装 action 请求时经 `extractLatestInputDrafts(surfaceId)` 一次取得「最新输入 + 逐条草稿代次」，`nexus.inputs` 仍只含 `{ componentId, property, value }`。仅完整关联且本地校验通过的成功提交可调用 `confirmInputDrafts(snapshot)`；确认按 surfaceId 与逐条 `(componentId, property)` 的代次相等删除，不按值相等——发送期间的再次编辑（含改回同值）、改绑/替换组件（已被失效清理删除）、其他 surface 与其他 runtime 实例的草稿一律保留。失败、取消或本地拒绝不确认，草稿原样保留供重试；确认幂等。服务端归一化写回与新编辑的优先级（2026-10-21 复审修正）：action 流按输入基础模型 → handler patch 应用；完整接受成功结果后，`confirmInputDrafts(snapshot): boolean` 原子确认未再编辑的已发送项，并把剩余有效草稿恢复到本地编辑模型，保持 serial 不变。已发送且未再编辑的字段保留服务端归一化结果；请求期间再编辑或首次编辑的字段继续显示其最新草稿，下次提交与可见编辑值一致。恢复仅影响本地编辑态，不改写服务端提交或 revision；失效草稿按既有规则删除。恢复写路径失败返回 false，不部分恢复、不确认任何有效条目，消费方不得启用新基准；跨 runtime 返回 false 且不改状态，重复确认幂等。此原语仅在本次成功结果完整接受后调用，不能用查询或过期快照恢复旧视图。
-- 可编辑范围为宿主在可信装配中按 surface 提供的精确 JSON Pointer 白名单（已实施，S2.4）：绝对指针（RFC 6901）、拒绝空串根指针与 `/`（根/空键不做可编辑目标）、core 共享严格寻址按实际容器区分对象键与数组索引，数组下标仅接受规范十进制（`01`、`+1`、`1e0`、空段、负数等别名拒绝）；对象中同形字面键合法，不能在不知容器类型时一律当数组拒绝、规范化后重复即配置错误（装配器显式抛出，不伪装成业务拒绝）、默认拒绝、不做通配或前缀继承；`~1`/`~0` 转义按规范形归一，转义键与字面嵌套路径不碰撞。白名单自身允许嵌套重叠（如同时允许 `/profile` 与 `/profile/name`）。
+- 可编辑范围为宿主在可信装配中按 surface 提供的精确 JSON Pointer 白名单（已实施，S2.4）：绝对指针（RFC 6901）、拒绝空串根指针与 `/`（根/空键不做可编辑目标）、core 共享严格寻址按实际容器区分对象键与数组索引，数组下标仅接受规范十进制（`01`、`+1`、`1e0`、负数等别名拒绝；空段折叠，`/a/` 与 `/a` 是同一路径，不作为下标）；对象中同形字面键合法，不能在不知容器类型时一律当数组拒绝、规范化后重复即配置错误（装配器显式抛出，不伪装成业务拒绝）、默认拒绝、不做通配或前缀继承；`~1`/`~0` 转义按规范形归一，转义键与字面嵌套路径不碰撞。白名单自身允许嵌套重叠（如同时允许 `/profile` 与 `/profile/name`）。
 - 浏览器输入只提交 `{ componentId, property, value }`（已实施，S2.4）；服务端在 surface 锁内从已提交组件声明解析目标路径，逐项核对声明、白名单与值 schema。客户端提交目标写路径、未声明属性、错误类型均整批拒绝；同批 `inputs` 的写入与数组顺序无关——重复（同组件同属性）、同目标路径、以及解析路径互为祖先/后代（按 JSON Pointer 段比较，如 `/profile` 与 `/profile/name`）都判冲突拒绝；任一项失败不产生局部写入。未变化输入合法，按普通输入幂等写回。
 - handler 参数由服务端从已提交 action 声明与临时输入模型重新解析，并按 `paramSchema` 校验（已实施，S2.4）。`paramSchema` 校验作用于最终交给 handler 的参数：无 resolver 时为共享重算值，有 resolver 时为其输出——共享准入本身不提前否决 resolver 的参数整形。准入与参数解释一律使用提交边界固定的 Catalog 声明副本（与 hash 一并固定），不读当前 registry：宿主原地修改声明不能让同一 revision/hash/输入从拒绝翻转为接受。客户端 `context` 键必须是已声明绑定字段，且值不作为参数权威；自定义 resolver 只能在共享准入之后扩展参数，其输出仍须通过未声明字段拒绝与参数 schema，不得把被拒输入重新变为可执行 action，其对快照引用的改动不回写权威状态。准入成功不表示业务授权成功，身份、对象归属与事务由宿主 handler 判断。
 - 提交语义（S2.4 复审修复，2026-10-19）：`nexus` 必填，HTTP 只透传客户端的 revision/hash/actionId，旧格式拒绝；不得查询当前快照代替客户端声明其视图基准。已准入输入先形成基础模型，再应用 handler patch，一次原子落库；partial patch 不必回显输入，handler 对同路径的归一化结果优先，根替换以 handler 的完整新模型为准。运行消息源在 patch 前发布该临时模型（无输入时不增消息），浏览器按消息顺序应用所得模型与权威状态一致。临时输入本身不提前提交或增加 revision，流失败不发布新的成功基准。
@@ -170,7 +207,7 @@ managed run 在底层 commit 成功后验证完整提交结构与本次固定身
 
 按运行查询与结果对账接线（查询路由与响应头已实施 S2.5.3/.4，2026-10-20；verifier/RPC 贯通已实施 S2.5.6，2026-10-20；入口与并发关联复核已实施 S2.5.7，2026-10-20）：
 
-- `GET /api/a2ui/surface-state?surfaceId=<id>&runId=<id>` 两项必填，缺失/空值返回 400（参数校验先于准入）；先执行宿主 `access.read(surfaceId, ctx)`（S3.5 起，原 `runsAccess`），未配置或拒绝均为 403，准入拒绝时不查询运行记录，不泄露记录存在性，再查询该 surface 下的运行结果。
+- `GET /api/a2ui/surface-state?surfaceId=<id>&runId=<id>` 两项必填，缺失/空值返回 400（参数校验先于准入）；先执行宿主 `access.read(surfaceId, ctx)`（S3.5 起，原 `runsAccess`；Koa 路由给的是 Koa Context，不依赖 Koa 的处理器给的是 `{ req, res }`，S6.5），未配置或拒绝均为 403，准入拒绝时不查询运行记录，不泄露记录存在性，再查询该 surface 下的运行结果。
 - server 在发布 UI revision 的提交边界保存不可变的 `NexusSurfaceCommit`，先于成功 `done` 可见；不能等查询时再读取最新 surface 拼装。200 响应体即为该运行的 `NexusSurfaceCommit`（无额外包装），即使同一 surface 后续已有其他提交，历史结果也不改变。记录不存在、与 surface 不匹配或已淘汰返回 404（三种原因同一响应体，不泄露区分）；运行存在但尚无可确认的 UI 提交结果返回 409——排队/执行中与失败/取消终态都没有已留存结果，按同一 409 语义处理。查询路径只读 run 记录所有者，不读当前 surface 快照，结构上不存在回退最新基准的可能；留存条数有界，记录淘汰允许查询失败，运行标识不得复用。
 - 生成与 action 的 SSE 响应在 S2.5 显式携带 `X-Nexus-Run-Id` 响应头（跨源使用时须暴露该头），值与本次运行及其 SSE event id 前缀一致；浏览器把响应、已校验消息与成功 `done` 作为同一次本地运行关联，不能通过解析 event id 格式或查询最新 run 猜测标识。A2UI 消息形状不变；成功 `done` 已直接承载固定提交结果。
 - 消费方在响应、每条消息、终态与流结束时核对请求代次/取消标记；取消、切换 Catalog、卸载立即使运行失效，晚到响应不写 runtime、基准或运行状态。在途重复 action 忽略，不取消当前运行；取消后释放 busy，可显式重新生成。生成结果必须来自本次新建 surface，包含 root，Catalog 匹配本次请求；只有 done 的生成响应不能为旧视图换基准。action 结果核对固定 surface/session/catalog/contract/hash，并要求 revision 前进（无 patch 的合法 action 仍可成功）。
@@ -218,7 +255,7 @@ UI commitState 为 notCommitted、committed 或 unknown。服务端按已知提�
 
 响应头写入失败与其它 SSE 响应头同策略：响应占用失败（含 `flushHeaders` 抛错）在调用方同步段抛出并撤销已分配的流、运行收敛为 canceled 并释放宿主 dispose 资源，不留半占用响应（S3.2 语义更新：S2 时期记录迁移 failed）。完整 Session/SSE 生命周期（`start` 事件、断线恢复）不在本切片内，归 S3/S4；按 run 查询路由已由 S2.5.3 实施（§5.1）。
 
-### 5.4 Session v1 事件契约（S3.1 锁定，2026-10-22；事件面已随 S3.4 实施，SSE 薄适配与访问准入已随 S3.5 实施，资源硬预算已随 S3.6 实施）
+### 5.4 Session v1 事件契约（S3.1 锁定，2026-10-22；事件面已随 S3.4 实施，SSE 薄适配与访问准入已随 S3.5 实施，资源硬预算已随 S3.6 实施，`error.a2uiError` 已随 S6.4 加入）
 
 本节为 S3.1 定型的 wire 契约。事件面——core 纯类型/解析/序列检查、runtime 统一事件源与锁定 error 形状的 SSE 转发——已随 S3.4 实施；传输薄适配、访问钩子与断连清理已随 S3.5 实施（2026-10-27）；资源硬预算已随 S3.6 实施。共享 oracle 数据定稿于 `fixtures/session-v1/`（含预算表、正常/取消/提交前后/unknown/重复/容量/慢消费/观察者失败场景），core 解析与 server 运行时对同一数据必须给出一致结论。
 
@@ -255,6 +292,9 @@ UI commitState 为 notCommitted、committed 或 unknown。服务端按已知提�
 | `diagnostics` | 数组，可选 | 复用 §1 结构化诊断（`PROTOCOL_INVALID` 等）与 `path`/`dataPath`；条目 `{ code, message, path?, dataPath? }`，message 同上限截断 |
 | `actionId` | string，可选 | action 运行可获得时携带 |
 | `beforeStart` | 字面量 true，可选 | 身份/基准准备失败或排队取消，没有 start；只能 `notCommitted`，不得为 `RUN_COMMIT_UNKNOWN`；已发 start 后禁止出现 |
+| `a2uiError` | 对象，可选 | 官方 A2UI client-to-server `error` 消息（§1.3）：`{ version: "v0.9", error: { code, surfaceId, path?, message } }`。只在 Agent 输出被校验拒绝时出现（协议、Profile、序列、Catalog、主题、组件结构、宿主 Policy）；运行、准入、传输、取消类的失败不带。宿主原样转回给 Agent 供其自纠；`error.message` 同样截断至诊断上限 |
+
+`a2uiError` 的消费约定：core 解析器只读回官方四个字段，并核对形状（`version` 为 `v0.9`，`code`/`surfaceId`/`message` 必有，`path` 若有必须是 JSON Pointer，`VALIDATION_FAILED` 必带 `path`）；形状不对时整条 `error` 事件按 `PROTOCOL_INVALID` 拒绝，不把残缺的官方消息交给宿主转发。浏览器端的参考 client Session 不消费该字段（它面向 Agent 通道）。Koa 路由与不依赖 Koa 的处理器（§3 的 `createAgentHttpHandlers`）写出同一形状。
 
 错误码枚举（Nexus session 契约，不伪装为 A2UI 协议字段）：
 
@@ -273,7 +313,7 @@ UI commitState 为 notCommitted、committed 或 unknown。服务端按已知提�
 
 **查询与状态码**：按运行查询保持 S2 语义（§5.1）：400 参数缺失、403 access、404 记录不存在/淘汰/surface 不匹配（同一响应体）、409 尚无可确认结果（queued/running/failed/canceled/unknown 一律 409）、200 返回固定 `NexusSurfaceCommit`。generate/action 路由映射（已随 S3.5 实施，真实 HTTP 对测见 `test/api/http-parity.test.ts`）：access 未配置或拒绝 403（`GENERATE_ACCESS_NOT_CONFIGURED`/`GENERATE_ACCESS_DENIED`/`ACTION_ACCESS_NOT_CONFIGURED`/`ACTION_ACCESS_DENIED`），队列容量拒绝 503（`RUN_CAPACITY_REJECTED`）；envelope 解析失败保持 400。已接受运行的调度内失败经 SSE `error` 报告，不再使用入队前 400——准入发生在调度内，400/错误事件的分界以入队为界。
 
-**版本决策（S3.1）**：Nexus Session 保持 1（本契约新增事件与错误码枚举值，不改变既有 `done`/`message` 形状，消费方按事件名分派）；server API 保持 1；外部 Agent RPC 保持 1（请求载荷不变）；agent onboarding 保持 1；Catalog Contract 保持 2。不做新旧两套流解释；新增字段只出现在新事件中，A2UI payload 不掺运行元数据。
+**版本决策（S3.1）**：Nexus Session 保持 1（本契约新增事件与错误码枚举值，不改变既有 `done`/`message` 形状，消费方按事件名分派）；server API 保持 1；外部 Agent RPC 保持 1（请求载荷不变）；agent onboarding 保持 1；Catalog Contract 保持 2。不做新旧两套流解释；新增字段只出现在新事件中，A2UI payload 不掺运行元数据。S6.4 给既有的 `error` 事件加了可选的 `a2uiError`：向后兼容（不读它的消费方不受影响），版本不变。
 
 ## 6. 运行时契约（S3.1 锁定，2026-10-22；§6.1/§6.2 已随 S3.2 实施，§6.3/§6.4 已随 S3.3 实施，§6.1 句柄事件面已随 S3.4 实施，§6.5 访问准入与 §6.7 适配迁移已随 S3.5 实施，§6.6 资源预算已随 S3.6 实施）
 
@@ -284,8 +324,9 @@ UI commitState 为 notCommitted、committed 或 unknown。服务端按已知提�
 - `createAgentRuntime(options): AgentRuntime` 为 server 公开高层入口（DESIGN D12）：`options` 覆盖现有 `AgentAdapterOptions` 全部显式装配项（`registry` 必填、`historyStore` 缺省隔离新建、`useLlm` 默认 false、`catalogId` 必填等，§2），新增 `scheduler`、`access`、`budgets`；缺 registry 或非法预算在初始化时抛错；生成源可省略以仅装配 action，实际 generate 未配置源时入队前拒绝，启用 LLM 却缺 streamLlm 时调用入口抛出装配错误。默认 store、ledger、scheduler、runManager 每实例一份，实例间互不共享；根入口无 listener、环境读取或模型默认值。
 - `AgentRuntime.generate(request, options?)` / `AgentRuntime.action(request, options?)` 返回 `Promise<{ accepted: true, run } | { accepted: false, stage, code?, message }>`（成功字段固定为 `run`；拒绝 `stage` 为 `request` 或 `capacity`）：预期拒绝（access、容量、请求级校验）以结果报告，不抛异常；装配/编程错误抛错。非 Koa 消费无需构造任何 HTTP 对象。
 - 运行句柄暴露 `runId`/`surfaceId`/`kind`、`events(): AsyncIterable<SessionEvent>`（单条逻辑流、唯一事实源，已随 S3.4 实施：订阅更替经缓冲接续同一条流）、`result`（终态结果 Promise，含终态/commitState/固定提交）、`cancel(reason?)` 与幂等 `dispose()`。
-- `queryRun(surfaceId, runId)` / `listRuns(surfaceId)` 只读 run 记录所有者；只读固定记录、不读当前 surface 快照；这两个可信宿主本地接口不执行 access.read。对外查询由 HTTP 路由或宿主自己的适配层执行 read 授权并映射 §5.1 状态码。
+- `queryRun(surfaceId, runId)` / `listRuns(surfaceId)` 只读 run 记录所有者；只读固定记录、不读当前 surface 快照；这两个可信宿主本地接口不执行 access.read。对外查询由 HTTP 路由、不依赖 Koa 的查询处理器（S6.5）或宿主自己的适配层执行 read 授权并映射 §5.1 状态码。
 - 自己承载 HTTP 的非 Koa 宿主（S6.1，2026-12-17）：`createAgentHttpHandlers({ runtime, maxRequestBodyBytes?, requestBodyTimeoutMs?, streamDelayMs? })` 返回 `generate(req, res)` / `action(req, res)`，接 Node 原生 `IncomingMessage`/`ServerResponse`（Express、Fastify 的 `req.raw`/`reply.raw` 同样可用）。请求语义与 `createAgentRouter` 的两个路由是同一份实现：请求体上限与超时、请求形状与拒绝文案、入队拒绝的状态码（容量 503、access 403、其余 400）、SSE 背压与慢消费期限、断连即取消；SSE 预算取自 runtime 装配的 `budgets`。宿主 access 钩子收到的上下文是 `{ req, res }`（Koa 路由给的是 Koa Context），SDK 不解释其内容。处理器在响应被拒绝（JSON）或被占用（SSE）后落定，只在占用之前 reject。只需要发送层时用 `sendAgentRunHttp(req, res, run, options)`，SSE 预算经 `sseOptionsFromBudgets(budgets)` 取得；宿主自己的其他 JSON 接口用公开的 `readJsonBody(req, { maxBodySize, timeoutMs })` 取得同一套上限与超时。action 信封仍可经 `parseNexusActionRequest(body)` 单独解析（返回 `{ message, nexus }`，不合法返回 `null`）。
+- 查询类接口的处理器（S6.5，2026-12-17）：`createAgentHttpHandlers` 另返回 `health` / `catalogContract` / `publishedCatalogs` / `runs` / `surfaceState` / `agentOnboarding`，装配参数与 `createAgentRouter` 同名同义（`catalogContracts`、`agentOnboarding`、`healthAgentMode`、`healthActionMode`、`access`）；`access.read` 的回落规则同 Koa 路由——入口级优先，缺省回落 adapter 装配的钩子，都没有时查询一律 403。查询参数必须恰出现一次且非空，重复键与空值都是 400。`published-catalogs` 里指向自身的 URL 用 `publicOrigin`（字符串，或 `(req) => string`）；省略时按请求的 socket 与 `Host` 头拼出，SDK 默认不信任 `X-Forwarded-*`，TLS 终止在反向代理之后的部署显式配置它。字符串形式必须是不含路径的 http(s) origin，否则装配时抛错。
 
 | 事实 | 唯一所有者 | 备注 |
 | --- | --- | --- |
@@ -319,7 +360,7 @@ canceled               ├── 取消先于提交确认 ───► canceled 
 
 排队任务覆盖完整链：快照读取 → revision/hash/来源/action 声明准入 → ledger → 输入/白名单/参数重算 → 可选 resolver → handler → 候选逐条 guard → 完整最终校验 → store 提交。generation 与 action 同队列；准入使用提交边界固定的 Catalog 声明副本（§4.3），`paramSchema` 校验点与拒绝顺序沿 S2 不变。
 
-所有提交路径（HTTP、非 Koa、直接 commit、自定义 `AgentRun`）在提交前经同一完整校验（逐条 guard + `validateAgentStreamFinalDetailed` + root 要求）；流式下发侧的逐条校验保留用于尽早拒绝，实现共用一份 guard，不是两套解释。
+所有提交路径（HTTP、非 Koa、直接 commit、自定义 `AgentRun`）在提交前经同一完整校验（逐条 guard + `validateAgentStreamFinalDetailed` + root 要求）；流式下发侧的逐条校验保留用于尽早拒绝，实现共用一份 guard，不是两套解释。结构校验的口径见 §1.2：进行中拒绝环、自引用与超深，收尾要求 root 与引用完整，并且本次运行新增或替换的组件从 root 可达。
 
 ### 6.3 提交事实与失败矩阵（已实施，S3.3，2026-10-23）
 
@@ -385,6 +426,7 @@ canceled               ├── 取消先于提交确认 ───► canceled 
 | `sendAgentRun(ctx, run, options)` | **已迁移（S3.5）**：签名保留；内部为句柄→SSE 薄适配，不自建队列或解释 Catalog；自定义 run 组合移入 runtime 模块 `startCustomRunTask`，sender 始终组合 req/res 断连与可选 signal，重复取消幂等；routes 的入队阶段监听在 sender 同步接入后释放（占用失败同样释放） | S3.5 |
 | `sendMessages`（模块内，未公开导出） | 保留为非运行工具路径，不产生运行记录、不携带运行头 | — |
 | `createAgentHttpHandlers(options)` / `sendAgentRunHttp(req, res, run, options)` / `readJsonBody(req, options)` / `sseOptionsFromBudgets(budgets)` | **新增（S6.1）**：不依赖 Koa 的 HTTP 入口。请求语义在 `api/run-request.ts`、发送在 `api/send-messages.ts` 各只有一份，Koa 路由与原生 http 处理器、`sendAgentRun` 与 `sendAgentRunHttp` 分别共用；仓外夹具的原生 http 服务已改用处理器，不再自己读体与写 SSE | S6.1 |
+| `createAgentHttpHandlers` 的查询处理器（`health`、`catalogContract`、`publishedCatalogs`、`runs`、`surfaceState`、`agentOnboarding`）与 `publicOrigin` | **新增（S6.5）**：查询类接口的判定在 `api/query-handlers.ts` 只有一份，公开表在 `api/published.ts` 装配一次；Koa 路由改为此实现的薄适配，行为不变。仓外夹具的原生 http 服务接上查询接口，done 丢失后的恢复改经 HTTP 取回固定提交 | S6.5 |
 
 `AgentRun`/`AgentRunManager` 注入语义沿 S2.5 不变：自定义 run 必须显式传入 manager、`commit` 必须返回固定 `NexusSurfaceCommit`、`recordCommit` 为结果接口；SDK run 不接受另一个记录所有者。Koa 适配保持调用时响应占用与 `await`/`void` 时序（DESIGN D3）：排队 run 同步写 `X-Nexus-Run-Id` 头，两种调用写法均逐条下发；该保证属于 HTTP 适配行为（Koa 路由与原生 http 处理器、`sendAgentRun` 与 `sendAgentRunHttp` 同），非 HTTP 消费不复制 socket 操作。
 
@@ -396,7 +438,7 @@ client 对外提供会话控制器（`@nexus-ui/client`，会话、传输与 S4.
 
 **视图发布**：每次运行使用 core `createViewRuntime()` 复制 Catalog/预算配置，状态、草稿和宿主回调不共享。消息只写候选 runtime；`getSurface(id).preview` 暴露只读、稳定的渐进候选快照，未成功时不进入公开 `session.runtime`，也不授予 action。完整 done/EOF 校验通过后，core 对候选执行 Protocol/Profile/Catalog、root/全部静态引用（含无环）及预算重验，再经 `restoreSurfaceView`（生成）或 `commitSurfaceView(view, sentDrafts)`（action）一次发布。后者只确认发送代次，保留仍兼容的新编辑并在发布前合并；合并失败不写视图、不确认草稿并将会话置为 desync。失败、取消和无效流丢弃候选，原视图及有效草稿保留。
 
-**React 只读预览（S4.3）**：根入口 `A2UIPreview({ view: SurfaceViewSnapshot, renderMap?, maxElements? })` 只展示已经 runtime 准入的候选，允许未到齐引用占位；以 core `buildTree` 构建树，不复制协议解释。无需 Provider/client，不订阅或写入 runtime；`actionsEnabled=false`、triggerAction 无操作、setInputValue 固定 false，外层禁用 fieldset。自定义控件仍应读取 actionsEnabled 展示禁用态。完整提交界面继续用 `A2UISurface`，由宿主将 client 的 actionOpen 接到 actionsEnabled；action 运行中的输入仍可编辑。ReactRenderer 子引用按同父级组件 id 的出现序号分配 key，避免共享 DAG 警告并保留普通 patch 身份。
+**React 只读预览（S4.3）**：根入口 `A2UIPreview({ view: SurfaceViewSnapshot, renderMap?, maxElements?, allowAgentTheme? })` 只展示已经 runtime 准入的候选，允许未到齐引用占位；以 core `buildTree` 构建树，不复制协议解释。无需 Provider/client，不订阅或写入 runtime；`actionsEnabled=false`、triggerAction 无操作、setInputValue 固定 false，外层禁用 fieldset。自定义控件仍应读取 actionsEnabled 展示禁用态。完整提交界面继续用 `A2UISurface`，由宿主将 client 的 actionOpen 接到 actionsEnabled；action 运行中的输入仍可编辑。ReactRenderer 子引用按同父级组件 id 的出现序号分配 key，避免共享 DAG 警告并保留普通 patch 身份。
 
 **恢复**：`getCommittedSurface(id)` 返回同次成功提交的冻结 `{ view, commit }`，其中 view 不含后续本地编辑或候选 patch。`recover({ view, commit })` 仅接受可信宿主同次读取的完整视图与固定提交身份，核对 surface/Catalog/契约 hash，重验完整视图；低于本地已知 revision、同 revision 的身份或内容冲突一律拒绝，拒绝不改变原视图/基准/草稿。成功恢复清除旧草稿、设置固定基准、重开 action，并使该 surface 旧运行失效；不自动重试业务 action。宿主必须保证恢复数据来自同次权威读取，不能把查询到的新 revision 与旧视图拼接。SDK 不为任意 JSON 提供来源认证，也无法自行证明一个更高 revision 的内容来自服务端；需要重建同名 surface 的宿主应创建新会话，不能倒退本会话的已知提交。
 
@@ -411,6 +453,10 @@ client 对外提供会话控制器（`@nexus-ui/client`，会话、传输与 S4.
 React 以 `A2UIProvider` 提供稳定 runtime/context，以新增 `A2UISurface` 按 surfaceId 渲染；Provider 不隐式输出 surface。宿主可只传本地 runtime，不必创建网络 session。会话消费方经 client 按 surface 订阅后传入 `actionsEnabled`；Surface 在 renderer 的 `ctx.triggerAction` 统一门控（包含自定义 keyboard/change 等事件），标准 Button 显示 disabled，自定义控件通过 `ctx.actionsEnabled` 展示状态。本地输入写回不随 action 禁用而关闭。Surface 根以 data-actions-disabled 标记动作状态，不设置会影响后代输入的 aria-disabled；具体动作控件表达其 disabled/aria-disabled，预览仍用禁用 fieldset。标准输入控件的 DOM id 与协议 componentId 分离，标签和错误说明按挂载实例关联；同名组件跨 surface、预览/提交或重复挂载不串联，写回仍使用原 componentId + surfaceId。两个参考浏览器已随 S4.3 接入此装配；重新生成显式替换会话，切换/卸载释放旧会话，原有 action 请求期间保持提交视图及输入可编辑。
 
 订阅必须可解除；外部 runtime/session 由创建者销毁，Provider 自建 runtime 由 Provider 销毁。renderMap、catalogRenderMaps 更新会重新渲染，回调经 ref 更新，父组件重渲不重置 runtime；Surface 使用 `useSyncExternalStore` 订阅稳定的 VNode 根，切换 surface 与 render/订阅间更新不会沿用旧视图。受控删除同步清空根缓存并通知 null，surface/render 观察者异常不阻断状态发布。外部 runtime 的回调仍由创建者装配。样式需显式调用根入口 `injectNexusStyle()`，import 不注入全局动画。
+
+**主题（S6.6，DESIGN D18）**：标准组件的颜色与卡片阴影全部读 CSS 变量，变量名与默认值只在 `@nexus-ui/react` 的主题模块定义一处：`--nexus-primary-color`、`--nexus-on-primary-color`、`--nexus-primary-soft-color`、`--nexus-text-color`、`--nexus-muted-color`、`--nexus-border-color`、`--nexus-control-border-color`、`--nexus-surface-color`、`--nexus-neutral-fill-color`、`--nexus-error-color`、`--nexus-card-shadow`。宿主在任意祖先元素上给变量赋值即换肤，SDK 不注入样式规则与宿主争层叠。品牌归宿主：`createSurface.theme.primaryColor` 默认不生效；`A2UIProvider` 的 `allowAgentTheme`（默认 false）与 `A2UIPreview` 的同名 prop 置 true 后，渲染层把合法值（6 位十六进制）换算成主色、主色上的文字色（按 WCAG 对比度取白或深色）与主色浅底，写在 surface 或预览根节点的行内样式上，只作用于该 surface；不合法的值不进入任何样式声明，没有变量可写时根节点不输出 `style`。`iconUrl`、`agentDisplayName` 等其余主题字段只保存不渲染。标题 `h1`–`h5` 走字号阶梯（28、22、18、16、14 px），卡片的底色与文字颜色都取自令牌。
+
+**主题（S6.6，DESIGN D18）**：标准组件的颜色与卡片阴影全部读 CSS 变量，变量名与默认值只在 `@nexus-ui/react` 的主题模块定义一处：`--nexus-primary-color`、`--nexus-on-primary-color`、`--nexus-primary-soft-color`、`--nexus-text-color`、`--nexus-muted-color`、`--nexus-border-color`、`--nexus-control-border-color`、`--nexus-surface-color`、`--nexus-neutral-fill-color`、`--nexus-error-color`、`--nexus-card-shadow`。宿主在任意祖先元素上给变量赋值即换肤，SDK 不注入样式规则与宿主争层叠。品牌归宿主：`createSurface.theme.primaryColor` 默认不生效；`A2UIProvider` 的 `allowAgentTheme`（默认 false）与 `A2UIPreview` 的同名 prop 置 true 后，渲染层把合法值（6 位十六进制）换算成主色、主色上的文字色（按 WCAG 对比度取白或深色）与主色浅底，写在 surface 或预览根节点的行内样式上，只作用于该 surface；不合法的值不进入任何样式声明，没有变量可写时根节点不输出 `style`。`iconUrl`、`agentDisplayName` 等其余主题字段只保存不渲染。标题 `h1`–`h5` 走字号阶梯（28、22、18、16、14 px），卡片的底色与文字颜色都取自令牌。
 
 ## 8. 版本迁移与验证
 

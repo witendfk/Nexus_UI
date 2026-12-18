@@ -20,6 +20,10 @@
 | D12  | 按职责分包，通过层内高层 API 聚合接入能力       | 已决策，暂不新增总门面包                |
 | D13  | 骨架样式的透明度淡入、减少动效与零特指度          | 已决策并实施（S5.5，2026-12-16）          |
 | D14  | 请求语义与发送层单一来源，HTTP 入口不绑定 Koa     | 已决策并实施（S6.1，2026-12-17）          |
+| D15  | 数据模型寻址只有一种写法                        | 已决策并实施（S6.2，2026-12-17）          |
+| D16  | 组件结构校验分两档，收尾只查这一轮变更的组件      | 已决策并实施（S6.3，2026-12-17）          |
+| D17  | 对外错误消息只有一份映射，挂在 Session 的 error 事件上 | 已决策并实施（S6.4，2026-12-17）        |
+| D18  | 标准组件的颜色走 CSS 变量，品牌归宿主       | 已决策并实施（S6.6，2026-12-17）          |
 
 ## D1. 分层准入
 
@@ -202,4 +206,103 @@ client 只在明确成功终态且本地校验通过后开放当前 revision 的
 
 **证据**：server 包 467 项通过，其中新增 18 项——原生发送入口的同步占用、慢消费、断连、占用失败；Koa 路由与处理器在同一组请求上的状态码与拒绝响应体逐字相同，SSE 帧形状相同；真实 socket 上同一个停读的客户端让两条路径的运行都以 `AGENT_STREAM_ERROR` 失败且不提交，持续读取的对照完整提交。证伪：把发送层的背压闸门关掉后，两条慢消费用例都翻掉。仓外安装夹具 41 项通过（`pnpm fixture:install` exit 0）。
 
-**代价**：公开面多了四个函数（`createAgentHttpHandlers`、`sendAgentRunHttp`、`sseOptionsFromBudgets`、`readJsonBody`）。处理器只覆盖 generate/action 两个运行接口，查询类路由仍只有 Koa 版。处理器自己读请求体，宿主在这两个接口上不能再挂读体中间件——实测 Express 全局挂 `express.json()` 与 Fastify 的默认 JSON 解析器都会让 SDK 读到空流，请求按缺 `catalogId` 被拒绝；Fastify 需要先注册原样返回 payload 的 content-type parser。没有为别的框架预建适配器：新框架只要拿到 Node 的请求与响应对象就能接。
+**实施（S6.5，2026-12-17）**：查询类接口照同一做法收口。`api/query-handlers.ts` 持有 health、catalog-contract、published-catalogs、runs、surface-state、agent-onboarding 的判定（参数、准入、状态码、响应体），公开表在 `api/published.ts` 装配一次；Koa 路由改为此实现的薄适配，行为不变；`createAgentHttpHandlers` 直接多返回这六个处理器，装配参数与 `createAgentRouter` 同名同义。`published-catalogs` 里指向自身的 URL 在原生 http 上没有 Koa 的 `ctx.origin` 可用：缺省按请求的 socket 与 `Host` 头拼出，不信任 `X-Forwarded-*`；TLS 终止在反向代理之后的部署显式给 `publicOrigin`（字符串必须是不含路径的 http(s) origin，配置非法在装配时抛错；也可以给函数，由宿主决定何时信任转发头）。
+
+**证据（S6.5，2026-12-17）**：server 包 503 项，新增 9 项查询对测；HTTP 对测共用的夹具抽成同目录的共享模块，S6.1 的 15 项对测在新夹具上原样通过。同一份装配分别接到 Koa 路由与处理器，六个接口的状态码、Content-Type 与响应体逐字相同：surface-state 的 400 → 403 → 404 → 409 → 200 每一档都有；`access.read` 未配置与拒绝都是 403，且先鉴权后查记录（参数合法也拿不到 404）；两个入口各拿到本传输的上下文；`surface-state` 给出的固定提交与同一次运行的 `done` 帧一致。仓外夹具 43 项（新增 2 项）：原生 http 服务接上查询接口后，Koa 与原生 http 在「done 没有送达时经 HTTP 查询确认提交事实」与「未配置 read 准入时都是 403」两个场景上结论相同；页面用例「传输丢失 done」的恢复改成经真实 HTTP 取回固定提交。证伪 9 项全部翻掉，还原后全绿：没有提交结果仍回 200、未配置 read 时放行、read 拒绝后仍放行、surface 不匹配不回 404、重复查询参数放行、origin 采信转发头、`publicOrigin` 不校验、contract URL 指错路径、Koa 的 catalog-contract 路由走样，依次翻掉 1、2、1、1、1、1、1、1、1 项。其中 `publicOrigin` 那一项的变异改了两次才成立：先把 `&& false` 接在条件末尾，被前面的 `||` 短路规则抵消，改坏后行为没变——前提不成立的运行不计入证据。根 test 1475 项、lint、typecheck、`pnpm release:check`、`pnpm fixture:install`（仓外夹具 43 项）全 exit 0。
+
+**代价**：公开面多了四个函数（`createAgentHttpHandlers`、`sendAgentRunHttp`、`sseOptionsFromBudgets`、`readJsonBody`）。S6.5 起 `createAgentHttpHandlers` 同时覆盖运行接口与查询类接口，查询类路由不再只有 Koa 版。处理器自己读请求体，宿主在运行接口上不能再挂读体中间件——实测 Express 全局挂 `express.json()` 与 Fastify 的默认 JSON 解析器都会让 SDK 读到空流，请求按缺 `catalogId` 被拒绝；Fastify 需要先注册原样返回 payload 的 content-type parser。没有为别的框架预建适配器：新框架只要拿到 Node 的请求与响应对象就能接。
+
+## D15. 数据模型寻址只有一种写法
+
+**选择**：路径语法只在 core 的 dataModel 模块定义一次（`isValidDataPath`、`parseDataPath`），用的是官方校验器的 `RELAXED_PATH_PATTERN`；协议校验、数据模型的读、写、删和输入写回都调用它。规则与官方参考实现相同：空段丢弃，`/a/`、`//a///b//` 与 `/a`、`/a/b` 是同一路径；数组只按规范十进制下标寻址，`01`、`1.0`、`1e0`、`0x1` 这类别名读为不存在，写与删抛 `DataPathSyntaxError`；非法转义（`~` 后不是 `0` 或 `1`）在准入处拒绝；删除不存在的目标是无操作，界内删除仍以 `undefined` 保留数组长度。写入的越界规则（只允许界内或末尾追加）不变。
+
+**依据**：
+
+- 改动前实测（[S5 验收报告](tasks/S5-ACCEPTANCE.md) §5.1）：读路径与 Agent 的 `updateDataModel` 写入把 `/items/01`、`/items/1.0`、`/items/1e0`、`/items/0x1`、`/items/ 1` 都落到下标 1，`/items/` 落到下标 0，`/foo/` 写出空字符串键。规范十进制的检查只在输入写回的 `strict-path.ts` 里，读路径与 `applyDataModelUpdate` 不经过它：三处对同一条路径的理解不一致，同一个格子可以用多个字符串寻到。
+- 规则直接取自官方 TypeScript 参考实现（a2ui `typescript/core/web_core/src/state/data-model.ts` 与 `validation/integrity-checker.ts`，提交 `c7bb83c`）：`parsePath` 丢弃空段，`get` 与 `parseArrayIndex` 只认 `isNumeric`（`^(0|[1-9]\d*)$`），`delete` 即 `set(path, undefined)` 且目标不存在时直接返回，校验器用同一个模式拒绝非法转义。不另造一套规则，官方 Agent 生成的路径在本仓按同一含义解析。
+- 语法检查放在准入处，而不是只放在数据模型里。官方校验套件的两例要求校验阶段就拒绝 `~2`；只在写路径上拒绝的话，带非法转义的绑定会一直渲染成空，Agent 得不到任何错误。
+
+**没有采用的做法**：
+
+- 空段直接拒绝。官方折叠，且 `//a///b//` 在 JSON Pointer 里本来就表示 `/a/b`；拒绝会让官方 Agent 生成的合法路径被拒。
+- 删除越界继续抛错。删除是幂等的，越界只说明目标不存在；保留抛错只会让 Agent 的合法删除失败。写入的越界规则是资源边界，保持不变。
+- 沿用官方对整条消息遍历 `path` 键。官方校验器连 `updateDataModel.value` 里的数据对象也查，`{ path: "file~name" }` 这样的数据值会被误拒；Nexus 只查组件和 `updateDataModel.path`，数据值不是绑定。
+- 报错文本改成官方的英文。全仓的拒绝文案是中文，单独给路径错误换语言不一致；官方套件对这几例的判定因此是「结论同、报错文本不同」。
+
+**实施（S6.2，2026-12-17）**：`dataModel/index.ts` 持有语法与切段，`getByPath`、`setValueAtPath`、`removeAtPath` 改用它；`strict-path.ts` 的 `normalizeJsonPointer` 返回去掉空段的规范形；协议校验新增 `updateDataModel.path` 与组件内 `path` 的语法检查；server 的输入准入删掉自己的一份切段函数，改用 core 的 `parseDataPath`。
+
+**证据**：core 包 404 项通过，其中新增 26 项——实测表的每一行都有效果相反的合法对照（`/items/1` 读到值而 `/items/01` 读为不存在，`~0`、`~1` 写入成功而 `~2` 抛错，越界下标写入被拒而删除不改动）。runtime 层：别名下标的 `updateDataModel` 被拒且模型不变，别名下标的绑定渲染为空，带斜杠写入后不带斜杠的绑定读到值。server 包 469 项，新增白名单按规范形命中、同一目标的两种写法判为同批冲突。官方套件复判：路径组的 5 例从「应拒不拒 4、应过拒 1」变为「等价 1、结论同 3、应拒不拒 1」，剩下的一例是保留段读为不存在（有意保持）。证伪：依次去掉规范下标检查、写路径语法检查、两处准入检查，分别有 14、3、2、3 项翻掉；去掉空段折叠（所有路径的首段都变成空串）后有 81 项翻掉。根 test 1322 项、lint、typecheck、`pnpm release:check`、`pnpm fixture:install` 全 exit 0。
+
+**代价**：以前碰巧能跑的别名路径现在读为空、写入被拒。删除越界下标不再报错，Agent 删错下标时不会得到反馈。公开面多了三个导出（`isValidDataPath`、`parseDataPath`、`DataPathSyntaxError`）。值仍按引用保存（官方在写入时深拷贝）：全仓约定不就地改模型，这一点不改。
+
+## D16. 组件结构校验分两档，收尾只查这一轮变更的组件
+
+**选择**：结构校验只有一份实现（core `catalog/topology.ts`），规则与检查顺序同官方 `validateTopology`。每条 `updateComponents` 上做进行中检查：子组件与 root 可以晚于引用它们的组件到达，引用成环、自引用与嵌套深度（默认 50）当场拒绝；宿主可以用官方 `ValidationConfig` 的同名字段换成严格口径（`validationConfig: {}`）。运行收尾用 `checkSurfaceTopology`（server 的 guard 与 verifier 调同一个函数）按整棵树查 root、引用、环与深度，可达性只查这一轮新增或替换的组件。主题按 Catalog 声明的 `theme` schema 做字面值校验；Catalog 可以把结构键声明为必填。
+
+**依据**：
+
+- 官方把同一套规则用在两处，口径不同。判卷器与渲染端的 `MessageProcessor` 默认严格：每个 `updateComponents` 之后，候选必须是一棵完整的树。官方 Agent 的 renderer-state 在流式进行中放开引用、root 与可达性，环与深度照查（a2ui `typescript/agents/a2ui_agent/src/utils/renderer-state.ts` 的 `IN_PROGRESS_VALIDATION`，原文：「Messages are applied one at a time, and a component may name a child that a later message adds, so references, the root and reachability are left to `RendererState.checkTopology`」）。Nexus 的服务端 guard 处在官方 Agent 的位置，默认采用进行中的口径；严格口径保留为配置，供宿主和判卷使用。
+- 收尾的可达性只查「这一轮新增或替换的组件」，也是官方 Agent 的规则，原文：「A component that an update left unreachable, by rewriting its parent's children, is accepted: the protocol has no message that removes one component, so replacing part of a canvas always leaves such components behind.」按整棵树严查会把这种残留判成错：本仓三个 server 用例（action 把 root 换成别的内容，旧子组件掉出树）就是这样失败的。
+- 环不会因为后续消息变合法，所以在进行中就拒绝。深度默认取官方的 50。
+- 规则放在 core 一处。runtime 的恢复路径原有一份引用检查（只有悬空与环），server 的 guard 与 verifier 只查有没有 root；现在都调同一个函数。
+
+**没有采用的做法**：
+
+- 默认严格。会让「root 先到、子组件后到」的渐进流在第一条消息上被拒，这是本仓一直支持的渲染方式，也是官方 Agent 的用法。
+- 每个组件必须有唯一父节点。那是 v1.0 的组合约束，v0.9 允许共享子树，本仓的树构建也依赖它。
+- 沿用 server 里按场景写的业务策略文案。同一类结构问题现在由通用规则先报，业务策略只报它独有的约束。
+- 主题 schema 支持 `format` 等更多关键字。schema 子集是明确受限的，`format` 不在其中；判卷适配时丢弃了它，对这类字段比官方宽。
+
+**实施（S6.3，2026-12-17）**：新增 `catalog/topology.ts`；runtime 的准入加上每条消息的结构检查，新增 `RuntimeOptions.validationConfig` 与 `checkSurfaceTopology`，`restoreSurfaceView` 改用同一份检查；server 的 guard 逐条查进行中口径、收尾查完整口径，verifier 同步；`CatalogDefinition` 新增可选的 `theme`，`validateThemeDiagnostics` 由 runtime 与 server guard 共用；结构键的必填由 Catalog 诊断报出。
+
+**证据**：core 包 445 项通过，其中新增 41 项——每种结构问题都配了只差一处的合法对照，runtime 层验证被拒的消息不落到状态里、收尾只报这一轮新增的孤儿。server 包 473 项，新增 4 项：进行中放行晚到的子组件、拒绝成环；收尾拒绝悬空引用与孤儿；action 流里被改写父节点而掉出树的旧组件放行。官方套件复判（给 Nexus 配严格口径，同官方判卷器的默认）：结构类 20 例从全部「应拒不拒」变为「等价 4、结论同 16」，主题 3 例与必填字段 1 例变为「结论同」；v0.9 的 395 例里「应拒不拒」从 26 降到 1，可判 114 例里等价 50 例。证伪：依次去掉环、自引用、深度、悬空引用、缺 root、变更可达性、runtime 接入、主题校验、结构键必填，分别有 5、4、6、6、6、5、6、3、3 项翻掉；server 去掉收尾检查有 2 项翻掉，去掉进行中检查有 1 项翻掉。写测试时抓到并修掉一个缺陷：`validateTurnTopology` 把入参遍历两遍，传迭代器时第二遍已空，孤儿漏检；现在只物化一次，并有回归用例。playground-server 的两个夹具改成在生成时留好结果组件的位置，三处期望的报错文案改为通用结构检查的文案。根 test 1367 项、lint、typecheck、`pnpm release:check`、`pnpm fixture:install` 全 exit 0。
+
+**代价**：公开面多了 `validateComponentTopology`、`validateTurnTopology`、`childReferences`、`IN_PROGRESS_TOPOLOGY`、`STRICT_TOPOLOGY`、`MAX_COMPONENT_DEPTH`、`validateThemeDiagnostics`，以及 `RuntimeOptions.validationConfig` 与 `checkSurfaceTopology`。server 的运行比以前严：收尾时有悬空引用，或这一轮新增的组件没有接进树，运行失败、不提交——以前只查有没有 root。报错文本是中文，与官方不同，判卷里体现为「结论同」。
+
+## D17. 对外错误消息只有一份映射，挂在 Session 的 error 事件上
+
+**选择**：内核错误记录 `A2UIError` 带载荷内的 `path` 与官方分类 `category`；`toA2UIErrorMessage` 是把它转成官方 `error` 消息的唯一一处。server 的 guard 拒绝、运行终态与 Session `error` 事件共用这一次映射的结果（`a2uiError`），Koa 路由与原生 http 处理器写出同一形状。
+
+**依据**：
+
+- 官方 v0.9 规定渲染端把校验失败回给 Agent：`{ version, error: { code, surfaceId, path, message } }`。类到错误码的对应在 a2ui `typescript/core/web_core/src/processing/message-error-mapper.ts` 的 `resolveErrorCode`：`A2uiRecursionError` → `RECURSION_LIMIT_EXCEEDED`，`A2uiIntegrityError`/`A2uiStateError` → `INTEGRITY_ERROR`，`A2uiCatalogError` → `CATALOG_NOT_FOUND`，其余校验错误 → `VALIDATION_FAILED`；`path` 取不到时 `VALIDATION_FAILED` 补 `/`（官方 schema 里它是必填项）。Nexus 的边界码（`PROTOCOL_INVALID` 等）是本地分类，不是这套码；照官方的映射在一处转换，而不是给每个拒绝点各写一遍。
+- Nexus 的服务端 guard 处在官方「渲染端校验」的位置——Agent 输出在这里被拒，所以回给 Agent 的消息由 guard 的拒绝产生，随运行终态交付。Agent 通道是什么由宿主决定，SDK 只保证宿主拿到的是可以直接转发的官方消息。
+- 位置用载荷内的 JSON Pointer（`/components/0/text`、`/theme/primaryColor`），与官方 `error.path` 同口径。校验器此前只返回「位置写在句首」的文本（`createSurface.surfaceId 必须是非空字符串`），没法结构化定位，解析句子又不可靠；现在让校验器在不改报错文本的前提下返回位置。Catalog 诊断的逻辑路径统一成 `<组件类型>.<字段路径>` 一种写法——此前「未注册 action」写成 `components.<组件 id>.action.event.name`，转成位置时会把组件 id 当成字段（`/components/1/b/action/event/name`），这个缺陷由 server 的单测抓到。
+- 既有的边界码、`diagnostics`、`message` 一个不动。`a2uiError` 是新增的可选字段，不读它的消费方不受影响。
+
+**没有采用的做法**：
+
+- 把 Session 的错误码枚举换成官方码。`RUN_FAILED` 等是运行终态的分类，与「Agent 输出哪里不合法」是两个维度；换掉会破坏既有的失败分级（SPEC §7）。
+- 在 server 上新增一个接收 `error` 消息的 HTTP 入口。官方 v0.9 没有规定它的传输，Agent 通道属于宿主。
+- 把报错文本改成官方的英文文案。文本是给人看的本地化信息，Agent 靠 `code` 与 `path` 自纠；判卷里这类差异记为「结论同、文本不同」。
+- 给浏览器端的参考 client Session 增加 `a2uiError` 出口。面向 Agent 的消息不由浏览器转发，参考消费端只消费 `message` 与 `commitState`。
+
+**实施（S6.4，2026-12-17）**：core 新增 `protocol/errors.ts`（`toA2UIErrorMessage`、`diagnosticPathToPointer`）；协议与 Profile 校验器返回结构化位置；runtime 的生命周期、Catalog 未注册、主题、组件属性、组件结构五类拒绝带分类与位置；`catalog/topology` 新增 `topologyIssueCategory` 与 `topologyIssuePointer`。server 的 guard 拒绝带位置与分类，`AgentCandidateError`、`RunTaskError` 与运行记录的失败结果带 `a2uiError`；core 的 Session 解析器读回并核对该字段。
+
+**证据**：core 包 523 项通过（mocha 509 项加 node:test 14 项），新增 78 项——映射的每条规则配一条只差一处的对照，校验器的每类拒绝钉住位置与不变的报错文本，每类 Catalog 诊断的逻辑路径钉住写法。server 包 494 项，新增 21 项：每类 guard 拒绝的官方消息，以及 Koa 路由与原生 http 处理器在同一组请求上的 `error` 事件逐字相同（属性不合法是 `VALIDATION_FAILED` + `/components/1/text`，自引用是 `RECURSION_LIMIT_EXCEEDED` + `/components/0/children/0`；非校验类的失败不带该字段），从运行句柄读到的权威失败结果与 wire 上的是同一个对象。官方套件复判：`error_responses` 的 v0.9 用例（主题字段类型不对 → `VALIDATION_FAILED`、`surfaceId`、`/theme/primaryColor`、整条 `rendererError`）由「结论同但字段不同」变为等价，另有一条主题用例变为等价；可判 114 例里等价 52 例。带官方分类的被拒 v0.9 用例 47 例里，46 例的错误码落在官方分类家族内，唯一的例外是 FunctionCall 嵌套深度（Nexus 声明不支持 FunctionCall，拒绝原因不同）。证伪 9 项全部翻掉，还原后全绿、文件逐字节一致：recursion 分类、生命周期推断、诊断路径去前缀、解析器的必填 `path`、事件上的 `a2uiError`、运行 surfaceId 兜底、Catalog 分类、协议校验的位置、运行记录里的 `a2uiError`，依次有 5+5+1、2+2+1、14+14+1、1、2、1、1、26、1 项翻掉（前三项是 core 两个测试文件加 server 单测，其余是 server 的对测或单测、core 的解析器测试）。其中三项的证伪前提经历过更正，不计入证据的运行已弃用：M5 最初把单测也列成必须翻（单测守的是拒绝对象，不是 wire），M6 最初是等价变异（兜底值在另一处仍生效，改坏后行为不变），M2 暴露出 server 单测没有覆盖「只按边界码推断」的路径，补了一条用例后才成立。写测试时抓到并修掉一个缺陷：Catalog 诊断的逻辑路径有两种写法，`components.<组件 id>.action.event.name` 转成位置时把组件 id 当成了字段。playground-server 的两处整体相等断言加上了位置字段。根 test 1466 项（core 523、client 109、server 494、react 85、playground-server 91、standalone-host-demo 57、playground 34、发行脚本 73）、lint、typecheck、`pnpm release:check`、`pnpm fixture:install`（仓外夹具 41 项，含关闭 `skipLibCheck` 的严格类型检查）全 exit 0。
+
+**代价**：公开面多了 `toA2UIErrorMessage`、`diagnosticPathToPointer`、`topologyIssueCategory`、`topologyIssuePointer` 与类型 `A2UIErrorCategory`、`A2UIErrorDetail`、`A2UIErrorMessage`。Session 的 `error` 事件多一个可选字段。guard 的拒绝对象多了 `path`/`category`，对它做整体相等断言的调用方要跟着改（本仓三处）。
+
+## D18. 标准组件的颜色走 CSS 变量，品牌归宿主
+
+**选择**：标准组件的颜色与卡片阴影全部读 CSS 变量，变量名与默认值只在 React 包的主题模块定义一处；宿主在任意祖先元素上给变量赋值即换肤，SDK 不注入样式规则去和宿主争层叠。品牌归宿主：Agent 在 `createSurface.theme` 里带的 `primaryColor` 默认不生效，宿主用 `allowAgentTheme` 显式授权后，渲染层才把它换算成主色、主色上的文字色（按 WCAG 对比度取白或深色）与浅底，写在那个 surface 的根节点上。Agent 的个性化落在布局与语义变体（按钮的主次与无边框、标题档位、图片形态），不落在配色。`renderMap` 是对标准组件的局部覆盖。
+
+**依据**：
+
+- 官方协议的方向是把布局与品牌分开：v0.8 的 surface 有 `styles`，v0.9 换成只含 `primaryColor` 等三个字段的 `theme`，v1.0 把 `theme` 也删了（`specification/v1_0/docs/evolution_guide.md`：「to separate layout from branding」）。本仓锁定 v0.9，`theme` 仍然校验并保存；按这个方向把它做成宿主可以授权、也可以不授权的东西，而不是默认让 Agent 决定品牌。
+- 官方 Web 渲染器的组件读带默认值的 CSS 变量（`var(--a2ui-color-primary, #17e)`），Flutter 渲染器以宿主主题为底，高德 AGenUI 由宿主注册主题与设计令牌，a2ui-vue 由应用主题与 surface 主题两层叠加。四处都不是把颜色写死在组件里。
+- AGenUI 让模型按令牌给每个组件写样式，但「颜色、间距、圆角只能取令牌」只写在给模型的提示词里，靠设计审查与校验脚本约束。本仓的标准组件由 Catalog 固定属性，不给 Agent 写样式：开放样式等于开放任意背景图地址与任意尺寸，审美也会随模型发挥漂移。
+- 实测（Chrome，2026-12-17）：暗色宿主里卡片的文字颜色跟随宿主变浅，落在写死的白底上看不清；说明文字 `#888` 在白底上的对比度只有 3.54（WCAG AA 要求 4.5）。颜色读令牌后，卡片的底色与文字颜色来自同一套取值，说明文字改为 `#666`（对比度 5.74）。
+- `renderMap` 此前必须写全 17 个组件，漏掉的显示为「未知组件」；宿主只想换一个按钮时，等于被迫抄一遍其余组件。
+
+**没有采用的做法**：
+
+- 让 Agent 的主色默认生效（官方 v0.9 的 Lit、Angular 渲染器与 a2ui-vue 都这样做）。那意味着 Agent 给了主色就盖过宿主在 CSS 里设的变量，与「品牌归宿主」相反；要这个行为的宿主显式打开 `allowAgentTheme`。
+- 给组件加一批语义预设（卡片的浅底分组块、深色焦点块、文字的品牌色强调）让 Agent 选。这些预设偏向品牌，用户选定按官方的分法后不做。
+- 把样式从行内搬到样式表，补悬停、聚焦、禁用状态与亮暗成套的令牌。这件事有必要，但它是「Vue 与 React 共用一份渲染公共包」的一部分，随 S7 的拆包一起做，不在 alpha 之前铺开。
+
+**实施（S6.6，2026-12-17）**：React 包新增 `theme/`（变量表、带默认值的引用、`themeVariables` 的换算与门控）；凡是有颜色的标准组件都改读变量；`A2UIProvider` 与 `A2UIPreview` 新增 `allowAgentTheme`；`A2UISurface` 只在授权时订阅 surface 状态并写根节点；`ReactRenderer` 的查表改为「自有函数优先、标准组件回落、其余占位」；标题走字号阶梯。
+
+**证据**：React 包 132 项通过。根节点上的主题变量 13 项：默认不写变量也不订阅 surface 状态，授权后生效、收回即撤下，两个 surface 各用各的主题，经协议创建与恢复视图结果相同，不合法的 `primaryColor` 不进入样式（前提是它确实到了渲染层），VNode 根不变而主题变了时变量照样换，预览与已提交 surface 互不串色。无头 Chrome 加载浏览器验收页，读计算后的颜色 64 项逐项一致：没有主题、授权后的两种主色（含偏浅主色换深色文字）、宿主在 CSS 里设变量、宿主变量加未授权的 Agent 主题（宿主说了算，根节点 0 个主题变量）、宿主变量加授权后的 Agent 主题、未授权的 Agent 主题、不合法的 `primaryColor`、暗色宿主里宿主文字是浅色而卡内正文仍是 `rgb(68, 68, 68)`。证伪 6 项全部翻掉，还原后文件逐字节一致：授权门控、预览的默认开关、Provider 把开关传进上下文、渲染器的标准组件回落、卡片的文字颜色、标题阶梯。根 test 1522 项、lint、typecheck、`release:check`、`fixture:install`（43 项）全 0。
+
+**代价**：Agent 不能决定配色；主色处在中间亮度时（如 `#8b5cf6`）主色上的文字对比度只有 4.2 左右，到不了 4.5；组件没有悬停、聚焦等交互状态，令牌没有亮暗成套的两套值（行内样式写不了伪类），随 S7 补上；`renderMap` 的语义变了，靠「没写就显示未知组件」的宿主要改成显式提供占位。
